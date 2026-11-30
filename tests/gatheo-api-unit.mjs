@@ -475,6 +475,34 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     ok('겹치지 않으면 가입 신청 접수', !r.error && last().method === 'POST' && last().body[0].status === 'pending');
     canned = {};
 }
+// ── 4h. 멤버에게 보내는 푸시(예약 승인·거절 · 새 공지 · 새 합주 일정) ──
+{
+    const real = globalThis.fetch; let pushes = [];
+    globalThis.fetch = async (url, opts = {}) => { if (String(url) === 'https://site.test/push') { pushes.push(JSON.parse(opts.body)); return json({ ok: true }); } return real(url, opts); };
+    const M = { origin: 'https://site.test' };
+    const mgr = { session: await sess('k-mgr') }, lead = { session: await sess('k-lead') }, mem = { session: await sess('k-member') };
+    const RID = 'abababab-abab-4bab-8bab-abababababab';
+    let st, b;
+    canned = { 'reservations?select=kakao_id': [{ kakao_id: 'k-member', res_date: '2026-12-05', start_time: '10:00', end_time: '11:00', status: 'approved' }],
+               'profiles?select=id,push_subscription': [{ id: P.member.id, push_subscription: { endpoint: 'e1', keys: {} } }] };
+    [st, b] = await handle(env, { action: 'member_push', kind: 'res', reservation_id: RID, ...mem }, M); ok('멤버 푸시: 일반 멤버는 못 보냄(403)', st === 403 && !pushes.length);
+    [st, b] = await handle(env, { action: 'member_push', kind: 'res', reservation_id: RID }, M); ok('멤버 푸시: 익명 401', st === 401);
+    [st, b] = await handle(env, { action: 'member_push', kind: 'res', reservation_id: RID, ...mgr }, M);
+    ok('예약 승인 푸시: 예약 주인에게 · 날짜·시간(끝 시각은 다음 칸)', st === 200 && b.sent === 1 && pushes.length === 1 && /승인/.test(pushes[0].title) && pushes[0].body === '12/5(토) 10:00~12:00' && pushes[0].subscription.endpoint === 'e1', JSON.stringify(pushes[0]));
+    pushes = []; canned['reservations?select=kakao_id'] = [{ kakao_id: 'k-member', res_date: '2026-12-05', start_time: '10:00', end_time: '10:00', status: 'pending' }];
+    [st, b] = await handle(env, { action: 'member_push', kind: 'res', reservation_id: RID, ...mgr }, M); ok('예약 푸시: 승인·거절 상태가 아니면 안 보냄', b.sent === 0 && !pushes.length);
+    // 전체 발송 — 보낸 사람 제외 · 쪽 넘김
+    pushes = []; canned = { 'profiles?select=id,push_subscription': Array.from({ length: 30 }, (_, i) => ({ id: i === 0 ? P.lead.id : 'm' + i, push_subscription: { endpoint: 'e' + i, keys: {} } })) };
+    [st, b] = await handle(env, { action: 'member_push', kind: 'notice', title: '연말 공연 안내', ...mgr }, M); ok('공지 푸시: 세션장은 못 보냄(총괄 이상)', st === 403 && !pushes.length);
+    log = []; [st, b] = await handle(env, { action: 'member_push', kind: 'notice', title: '연말 공연 안내', ...lead }, M);
+    ok('공지 푸시: 승인된 게더링 멤버에게(보낸 사람 제외) · 다음 쪽 있음', b.sent === 29 && b.more === true && b.next === 30 && pushes.every(p => p.title === '📢 새 공지' && p.body === '연말 공연 안내') && !pushes.some(p => p.subscription.endpoint === 'e0')
+        && /status=eq\.approved/.test(last().path) && /member_type\.neq\.band/.test(last().path) && /offset=0/.test(last().path), last().path);
+    pushes = []; canned = { 'profiles?select=id,push_subscription': [{ id: 'm1', push_subscription: { endpoint: 'x', keys: {} } }] };
+    [st, b] = await handle(env, { action: 'member_push', kind: 'schedule', date: '2026-12-12', offset: 30, ...mgr }, M);
+    ok('새 일정 푸시: 세션장 가능 · 마지막 쪽', b.sent === 1 && b.more === false && /12\/12\(토\)/.test(pushes[0].body) && /offset=30/.test(last().path), JSON.stringify(pushes[0]));
+    [st, b] = await handle(env, { action: 'member_push', kind: 'schedule', date: 'x', ...mgr }, M); ok('새 일정 푸시: 날짜 형식 검사', st === 400);
+    globalThis.fetch = real; canned = {};
+}
 // ── 5. 운영 도구(운영 총괄만) ──
 {
     const sup = await sess('k-sup'), mem = await sess('k-member');

@@ -561,6 +561,7 @@ export async function findSignupDup(env, { phone, email, exceptId } = {}) {
     const rejected = hit.status === 'rejected';
     return { field, rejected, code: field === 'phone' ? 'DUP_PHONE' : 'DUP_EMAIL', message: rejected ? DUP_MSG.rejected : DUP_MSG[field] };
 }
+const MEMBER_PUSH_PAGE = 30;
 const SPACE_KEYS = ['door_1f', 'door_b1', 'ops_contact', 'sound_contact']; // js/app-6-band.js BAND_SETTING_KEYS 와 같은 목록
 const maskEmail = (email) => {
     const [local, domain] = String(email).split('@');
@@ -810,6 +811,44 @@ export async function handle(env, body, meta = {}) {
         return [200, { ok: true, settings }];
     }
 
+    // ── 멤버에게 보내는 푸시(2026-11-30) — 종전 푸시는 전부 운영진용(/notify-admins)이라 일반 멤버는 켜도 받을 것이 없었다 ──
+    //   kind 'res' {reservation_id}: 내 예약이 승인·거절됨 → 그 예약의 주인 한 명(mgr)
+    //   kind 'notice' {title}: 새 공지 → 승인된 게더링 멤버 전체(lead) · kind 'schedule' {date}: 새 합주 일정 → 전체(mgr)
+    //   전체 발송은 한 번에 MEMBER_PUSH_PAGE 명씩(Workers 의 요청당 외부 호출 한도) — 화면이 more 가 false 일 때까지 offset 을 올려 다시 부른다. 보낸 사람 본인은 제외.
+    if (action === 'member_push') {
+        const kind = String(body.kind || '');
+        const me = actors.find(x => (kind === 'notice' ? x.lead : x.mgr));
+        if (!me) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: NEED_ROLE }];
+        const origin = String(meta.origin || '');
+        if (!origin) return [200, { ok: true, sent: 0, skipped: 'no-origin' }];
+        const push = (sub, title, text) => fetch(`${origin}/push`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, body: text, subscription: sub }) }).then(r => r.ok).catch(() => false);
+        const md = (d) => { const m = String(d || '').match(/^\d{4}-(\d{2})-(\d{2})$/); if (!m) return ''; const w = '일월화수목금토'[new Date(d + 'T00:00:00Z').getUTCDay()]; return `${+m[1]}/${+m[2]}(${w})`; };
+        if (kind === 'res') {
+            if (!isUuid(body.reservation_id)) return [400, { ok: false, error: 'bad_request' }];
+            const r = await sbFetch(env, `reservations?select=kakao_id,res_date,start_time,end_time,status&id=eq.${body.reservation_id}&limit=1`);
+            const row = r.ok ? (((await r.json().catch(() => [])) || [])[0]) : null;
+            if (!row || !row.kakao_id || !['approved', 'rejected'].includes(row.status)) return [200, { ok: true, sent: 0 }];
+            const k = String(row.kakao_id);
+            const who = isUuid(k) ? `or=(${enc(`kakao_id.eq."${k}",id.eq."${k}"`)})` : `kakao_id=eq.${enc(k)}`;
+            const pr = await sbFetch(env, `profiles?select=id,push_subscription&${who}&push_subscription=not.is.null&limit=2`);
+            const subs = (pr.ok ? ((await pr.json().catch(() => [])) || []) : []).filter(x => !me.p || x.id !== me.p.id).map(x => x.push_subscription).filter(Boolean);
+            const endI = TIMES.indexOf(String(row.end_time).slice(0, 5));
+            const when = `${md(row.res_date)} ${String(row.start_time).slice(0, 5)}~${endI >= 0 ? (TIMES[endI + 1] || '23:00') : String(row.end_time).slice(0, 5)}`;
+            const ok = await Promise.all(subs.map(sub => push(sub, row.status === 'approved' ? '✅ 예약이 승인됐어요' : '🚫 예약이 거절됐어요', when)));
+            return [200, { ok: true, sent: ok.filter(Boolean).length }];
+        }
+        let title, text;
+        if (kind === 'notice') { title = '📢 새 공지'; text = String(body.title || '').trim().slice(0, 80) || '새 공지가 올라왔어요.'; }
+        else if (kind === 'schedule') { const d = md(body.date); if (!d) return [400, { ok: false, error: 'bad_request' }]; title = '🎸 새 합주 일정'; text = `${d} 일정이 올라왔어요. 참여 신청해주세요.`; }
+        else return [400, { ok: false, error: 'bad_kind' }];
+        const offset = Math.max(0, parseInt(body.offset, 10) || 0);
+        const lr = await sbFetch(env, `profiles?select=id,push_subscription&status=eq.approved&push_subscription=not.is.null&or=(member_type.is.null,member_type.neq.band)&order=id.asc&limit=${MEMBER_PUSH_PAGE}&offset=${offset}`);
+        const rows = lr.ok ? ((await lr.json().catch(() => [])) || []) : [];
+        const subs = rows.filter(x => !me.p || x.id !== me.p.id).map(x => x.push_subscription).filter(Boolean);
+        const ok = await Promise.all(subs.map(sub => push(sub, title, text)));
+        return [200, { ok: true, sent: ok.filter(Boolean).length, more: rows.length === MEMBER_PUSH_PAGE, next: offset + rows.length }];
+    }
+
     // ── 운영 도구(운영 총괄만): 브라우저 오류 기록 · 백업 내려받기 ──
     if (action === 'client_errors' || action === 'client_errors_clear' || action === 'backup_tables' || action === 'backup_table') {
         if (!actors.some(x => x.sup)) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: NEED_ROLE }];
@@ -849,7 +888,7 @@ export async function onRequestPost({ request, env }) {
     if (!body || typeof body !== 'object') return send(400, { ok: false, error: 'bad_request', message: '잘못된 요청입니다.' });
     try {
         const ip = String(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || '').split(',')[0].trim();
-        const [status, obj] = await handle(env, body, { ip });
+        const [status, obj] = await handle(env, body, { ip, origin: new URL(request.url).origin });
         return send(status, obj);
     } catch (e) {
         console.error('gatheo-api:', e && e.stack || e);

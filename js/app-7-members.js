@@ -766,7 +766,7 @@
                     ? supabaseClient.from('profiles').update({ push_subscription: sub.toJSON() }).eq('id', state.user.profileId || state.user.kakaoId)
                     : supabaseClient.from('profiles').update({ push_subscription: sub.toJSON() }).eq('kakao_id', state.user.kakaoId);
                 await q;
-                showToast('✅ 푸시 알림이 활성화되었습니다.');
+                showToast('✅ 푸시 알림을 켰어요. 내 예약 승인·거절, 새 공지, 새 합주 일정을 알려드려요.', 5000);
                 render();
             } catch (e) { showToast('구독 실패: ' + e.message, 5000); }
         }
@@ -1501,18 +1501,31 @@
             const m = (state.allMembers || []).find(x => x.id === id); if (m) m.role = role;
         }
 
+        // 멤버에게 보내는 푸시(2026-11-30): 내 예약 승인·거절('res') · 새 공지('notice') · 새 합주 일정('schedule'). 실패해도 본 작업엔 영향 없음.
+        //   전체 발송은 서버가 한 번에 일부만 보내므로 more 가 끝날 때까지 이어 부른다(최대 20번).
+        async function _memberPush(kind, payload = {}) {
+            try {
+                let offset = 0;
+                for (let i = 0; i < 20; i++) {
+                    const out = await _gwAction('member_push', { kind, ...payload, offset });
+                    if (!out || out.down || !out.ok || !out.more) break;
+                    offset = out.next;
+                }
+            } catch (e) { console.warn('멤버 푸시 실패:', e); }
+        }
+
         // --- 예약 승인/거절 ---
         async function approveReservation(id) {
             const { error } = await supabaseClient.from('reservations').update({ status: 'approved' }).eq('id', id);
             if (error) showToast('승인 실패: ' + error.message);
-            else { await fetchReservations(); renderGatheOAdmin(); }
+            else { _memberPush('res', { reservation_id: id }); await fetchReservations(); renderGatheOAdmin(); }
         }
 
         async function rejectReservation(id) {
             if (!confirm('이 예약을 거절하시겠습니까?')) return;
             const { error } = await supabaseClient.from('reservations').update({ status: 'rejected' }).eq('id', id);
             if (error) showToast('거절 실패: ' + error.message);
-            else { await fetchReservations(); renderGatheOAdmin(); }
+            else { _memberPush('res', { reservation_id: id }); await fetchReservations(); renderGatheOAdmin(); }
         }
 
         // --- 공지사항 ---
@@ -1606,6 +1619,7 @@
             if (!content) return;
             const { error } = await supabaseClient.from('notices').insert([{ title: title.trim(), content: content.trim() }]);
             if (error) { showToast('추가 실패: ' + error.message, 5000); return; }
+            _memberPush('notice', { title: title.trim() });
             await fetchNotices();
         }
 
@@ -1667,6 +1681,7 @@
             if (!title || !content) { showToast('제목과 내용을 입력해주세요.'); return; }
             const { error } = await supabaseClient.from('notices').insert([{ title, content }]);
             if (error) { showToast('공지 등록 실패: ' + error.message, 5000); return; }
+            _memberPush('notice', { title });
             document.getElementById('noticeTitle').value = '';
             document.getElementById('noticeContent').value = '';
             await fetchNotices();

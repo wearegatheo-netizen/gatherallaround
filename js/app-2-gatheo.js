@@ -1140,6 +1140,8 @@
                 if (delErr) { console.error('schedules old rows delete error:', delErr); showToast('새 일정은 저장됐지만 이전 일정을 지우지 못했습니다. 화면에 두 벌이 보이면 [편집]으로 다시 저장해주세요.'); }
             }
             showToast(savedMsg, savedMsg.length > 20 ? 7000 : undefined);
+            // 그 날짜에 처음 올리는 일정이고(수정이 아님) 지나지 않은 날짜면 멤버에게 푸시(2026-11-30)
+            if (!oldIds.length && records.length && date >= new Date().toLocaleDateString('en-CA')) _memberPush('schedule', { date });
             await fetchSchedules();
             const container = document.getElementById('memberPanelView');
             if (container && state.memberPanelTab === 'schedule') await renderScheduleView(container);
