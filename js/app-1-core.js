@@ -506,7 +506,7 @@
                         gtSheetOpen('🔔 푸시 알림이 생겼어요', `<div id="gtPushIntro" style="font-size:0.92rem;line-height:1.65;color:var(--wds-gray-800)">
                             <p style="margin:0 0 8px">알림을 켜 두면 이런 소식을 바로 알려드려요.</p>
                             <ul style="margin:0 0 10px;padding-left:20px"><li>내 예약이 승인·거절됐을 때</li><li>새 공지가 올라왔을 때</li><li>새 합주 일정이 열렸을 때</li></ul>
-                            ${isAdminUser() ? '<p style="margin:0 0 10px;color:var(--wds-gray-600);font-size:0.85rem">운영진 알림(가입·예약·대관 신청 등)도 기존 설정이 초기화돼서, 여기서 다시 켜야 받을 수 있어요.</p>' : ''}
+                            ${isSuper() ? '<p style="margin:0 0 10px;color:var(--wds-gray-600);font-size:0.85rem">운영진 알림(가입·예약·대관 신청 등)도 기존 설정이 초기화돼서, 여기서 다시 켜야 받을 수 있어요.</p>' : ''}
                             <p style="margin:0 0 14px;color:var(--wds-gray-600);font-size:0.85rem">${can ? '나중에 마이 › 푸시 알림에서 언제든 켜고 끌 수 있어요. 아이폰은 사이트를 홈 화면에 추가한 뒤 켤 수 있어요.' : '이 브라우저는 푸시 알림을 지원하지 않아요. 크롬·사파리(아이폰은 홈 화면에 추가한 뒤)에서 마이 › 푸시 알림으로 켤 수 있어요.'}</p>
                             <div style="display:flex;gap:8px">
                                 <button type="button" class="gaa-btn gaa-btn-secondary" style="flex:1" onclick="gtSheetClose()">${can ? '나중에' : '확인'}</button>

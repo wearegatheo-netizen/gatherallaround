@@ -29,7 +29,7 @@ const roleQuery = () => decodeURIComponent(calls.find(c => c.url.includes('/rest
 {
   mockFetch();
   const j = await (await run({ title: 't', body: 'b' })).json();
-  chk('기본 수신: 운영 총괄·총괄·세션장', j.ok === true && roleQuery().includes('in.("운영 총괄","총괄","세션장")'));
+  chk('기본 수신: 운영 총괄만', j.ok === true && roleQuery().includes('in.("운영 총괄")') && !roleQuery().includes('세션장'));
 }
 // ── 2. roles로 좁히기
 {
@@ -42,7 +42,7 @@ const roleQuery = () => decodeURIComponent(calls.find(c => c.url.includes('/rest
 {
   mockFetch();
   await (await run({ title: 't', body: 'b', roles: ['해커', '일반 멤버'] })).json();
-  chk('허용 밖 roles → 기본 집합 폴백', roleQuery().includes('in.("운영 총괄","총괄","세션장")'));
+  chk('허용 밖 roles → 기본(운영 총괄) 폴백', roleQuery().includes('in.("운영 총괄")') && !roleQuery().includes('세션장'));
   mockFetch();
   await (await run({ title: 't', body: 'b', roles: ['세션장', '아무개'] })).json();
   const q = roleQuery();

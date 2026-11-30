@@ -42,7 +42,8 @@ export async function onRequest(context) {
         // roles(선택): 수신 역할을 기본 집합 안에서만 좁힌다 — 공개 엔드포인트이므로 넓히기는 불가
         const ADMIN_ROLES = ['운영 총괄', '총괄', '세션장'];
         const wanted = Array.isArray(roles) ? roles.filter(r => ADMIN_ROLES.includes(r)) : [];
-        const target = wanted.length ? wanted : ADMIN_ROLES;
+        // 기본 수신은 운영 총괄만(2026-11-30 요청 — 총괄·세션장은 일반 멤버와 같은 알림만 받는다)
+        const target = wanted.length ? wanted : ['운영 총괄'];
         const roleFilter = encodeURIComponent(`in.(${target.map(r => `"${r}"`).join(',')})`);
         const url = `${SUPABASE_URL}/rest/v1/profiles?role=${roleFilter}&push_subscription=not.is.null&select=push_subscription`;
         const sbRes = await fetch(url, {
