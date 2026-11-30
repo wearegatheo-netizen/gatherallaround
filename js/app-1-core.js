@@ -483,6 +483,38 @@
             _gatheoEntered = true;
             _authResolved = true;
             applyPendingRoute();
+            gtPushIntroOnce();
+        }
+
+        // 푸시 알림 안내(2026-11-30) — 멤버용 푸시(내 예약 승인·거절 · 새 공지 · 새 합주 일정)가 생겼다는 것을 계정·브라우저마다 **한 번** 알린다.
+        //   같은 날 기존 구독을 전부 초기화했으므로(SQL) 운영진도 여기서 다시 켠다. 로컬(테스트)에서는 띄우지 않는다(window.__gaaPushIntroTest 로 켬).
+        const GT_PUSH_INTRO_KEY = 'gaa_push_intro_1:';
+        function gtPushIntroOnce() {
+            try {
+                if (!state.user || !state.user.kakaoId) return;
+                if (!window.__gaaPushIntroTest && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+                const key = GT_PUSH_INTRO_KEY + state.user.kakaoId;
+                if (localStorage.getItem(key)) return;
+                const who = state.user.kakaoId;
+                setTimeout(() => {
+                    try {
+                        const main = document.getElementById('main-content');
+                        if (!state.user || state.user.kakaoId !== who || !main || main.classList.contains('hidden')) return; // 그사이 나갔으면 다음 접속 때
+                        if (document.getElementById('gtSheet') || document.querySelector('.modal-overlay:not(.hidden)')) return; // 다른 창이 떠 있으면 다음에
+                        localStorage.setItem(key, String(Date.now()));
+                        const can = ('Notification' in window) && ('serviceWorker' in navigator) && ('PushManager' in window);
+                        gtSheetOpen('🔔 푸시 알림이 생겼어요', `<div id="gtPushIntro" style="font-size:0.92rem;line-height:1.65;color:var(--wds-gray-800)">
+                            <p style="margin:0 0 8px">알림을 켜 두면 이런 소식을 바로 알려드려요.</p>
+                            <ul style="margin:0 0 10px;padding-left:20px"><li>내 예약이 승인·거절됐을 때</li><li>새 공지가 올라왔을 때</li><li>새 합주 일정이 열렸을 때</li></ul>
+                            ${isAdminUser() ? '<p style="margin:0 0 10px;color:var(--wds-gray-600);font-size:0.85rem">운영진 알림(가입·예약·대관 신청 등)도 기존 설정이 초기화돼서, 여기서 다시 켜야 받을 수 있어요.</p>' : ''}
+                            <p style="margin:0 0 14px;color:var(--wds-gray-600);font-size:0.85rem">${can ? '나중에 마이 › 푸시 알림에서 언제든 켜고 끌 수 있어요. 아이폰은 사이트를 홈 화면에 추가한 뒤 켤 수 있어요.' : '이 브라우저는 푸시 알림을 지원하지 않아요. 크롬·사파리(아이폰은 홈 화면에 추가한 뒤)에서 마이 › 푸시 알림으로 켤 수 있어요.'}</p>
+                            <div style="display:flex;gap:8px">
+                                <button type="button" class="gaa-btn gaa-btn-secondary" style="flex:1" onclick="gtSheetClose()">${can ? '나중에' : '확인'}</button>
+                                ${can ? '<button type="button" class="gaa-btn gaa-btn-primary" style="flex:1" onclick="gtSheetClose();subscribePush()">알림 켜기</button>' : ''}
+                            </div></div>`);
+                    } catch (_) {}
+                }, 1500);
+            } catch (_) {}
         }
 
         async function checkKakaoUserProfile() {

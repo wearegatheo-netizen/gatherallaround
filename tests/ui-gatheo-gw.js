@@ -369,6 +369,18 @@ const FAKE_SB = `
   chk('로그인 도중(누구인지 아직 모름): 둘 다 보냄 — 서버가 프로필 주인을 고른다', !!rq && rq.session === 'old-session' && rq.sb_token === 'sb-jwt', JSON.stringify(rq));
   await p.evaluate(() => { window.__sbSession = null; state.user = null; });
 
+  // 15. 푸시 알림 안내 — 계정·브라우저마다 한 번
+  await setup();
+  const intro = async () => { await p.evaluate(() => { window.__gaaPushIntroTest = true; gtSheetClose(); state.user = { nickname: '홍길동', kakaoId: 'k-me', authType: 'kakao', role: '일반' }; document.getElementById('main-content').classList.remove('hidden'); gtPushIntroOnce(); }); await p.waitForTimeout(1800);
+    return p.evaluate(() => { const el = document.getElementById('gtPushIntro'); return el ? el.textContent.replace(/\s+/g, ' ') : null; }); };
+  await p.evaluate(() => localStorage.removeItem('gaa_push_intro_1:k-me'));
+  let it = await intro();
+  chk('푸시 안내: 첫 접속에 한 번(예약 승인·공지·새 일정 + [알림 켜기])', !!it && /예약이 승인/.test(it) && /새 공지/.test(it) && /새 합주 일정/.test(it) && /알림 켜기/.test(it) && !/운영진 알림/.test(it), String(it));
+  if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/push-intro.png' });
+  it = await intro();
+  chk('푸시 안내: 두 번째 접속부터는 안 뜸', it === null);
+  await p.evaluate(() => { gtSheetClose(); document.getElementById('main-content').classList.add('hidden'); state.user = null; window.__gaaPushIntroTest = false; });
+
   chk('pageerror 없음', errs.length === 0, errs.join(' | '));
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
   await br.close();
