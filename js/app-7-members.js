@@ -758,14 +758,22 @@
                 const res = await fetch('/push?key');
                 const { key } = await res.json();
                 if (!key) { showToast('VAPID 키가 설정되지 않았습니다. Cloudflare 환경 변수를 확인해주세요.', 6000); return; }
-                const sub = await _swReg.pushManager.subscribe({
-                    userVisibleOnly: true,
-                    applicationServerKey: urlBase64ToUint8Array(key)
-                });
+                const opts = { userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) };
+                let sub;
+                try { sub = await _swReg.pushManager.subscribe(opts); }
+                catch (e) {
+                    // 이 브라우저에 예전 서버 키로 만든 구독이 남아 있으면 브라우저가 거절한다(「A subscription with a different applicationServerKey already exists」, 2026-11-30 실사용)
+                    //  — 옛 구독을 해지하고 한 번 다시 만든다.
+                    const old = await _swReg.pushManager.getSubscription().catch(() => null);
+                    if (!old) throw e;
+                    await old.unsubscribe().catch(() => {});
+                    sub = await _swReg.pushManager.subscribe(opts);
+                }
                 const q = state.user.authType === 'email'
                     ? supabaseClient.from('profiles').update({ push_subscription: sub.toJSON() }).eq('id', state.user.profileId || state.user.kakaoId)
                     : supabaseClient.from('profiles').update({ push_subscription: sub.toJSON() }).eq('kakao_id', state.user.kakaoId);
-                await q;
+                const { error: saveErr } = await q;
+                if (saveErr) { console.error('푸시 구독 저장 실패:', saveErr); showToast('알림 설정을 저장하지 못했습니다. 잠시 후 다시 시도해주세요.', 5000); return; }
                 showToast('✅ 푸시 알림을 켰어요. 내 예약 승인·거절, 새 공지, 새 합주 일정을 알려드려요.', 5000);
                 render();
             } catch (e) { showToast('구독 실패: ' + e.message, 5000); }
