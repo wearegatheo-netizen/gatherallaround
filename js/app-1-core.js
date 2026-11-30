@@ -704,6 +704,23 @@
             if (out.moved > 0) { try { await fetchReservations(); render(); } catch (_) {} }
         }
 
+        // 가입 전 중복 확인(2026-11-30) — 같은 연락처·이메일의 계정이 이미 있으면 { field, rejected, message }, 없거나 확인 못 하면 null
+        async function _signupDupCheck(phone, email) {
+            try {
+                const out = await _gwAction('signup_check', { phone, email }, { anon: true });
+                if (out && out.ok && out.dup) return { field: out.field, rejected: !!out.rejected, message: out.message };
+                if (out && out.error === 'rate_limited') return { field: 'limit', rejected: true, message: out.message };
+            } catch (_) {}
+            return null;
+        }
+        // 카카오 가입 화면에서 중복이면: 기존 계정 연동 화면으로 보내고 이유를 적는다
+        function _kakaoSignupDupNotice(dup) {
+            if (dup.rejected) { showToast(dup.message, 6000); return; }
+            showKakaoLinkView();
+            const r = document.getElementById('klResult');
+            if (r) { r.textContent = dup.message.replace('기존 계정으로 로그인해주세요.', '') + '이메일로 가입했다면 아래에서 그 계정과 연동해주세요. 다른 카카오로 가입했다면 그 카카오 계정으로 로그인해주세요.'; r.style.color = '#e74c3c'; }
+        }
+
         let _kakaoSignupBusy = false;
         async function submitKakaoSignup() {
             if (_kakaoSignupBusy) return;
@@ -729,6 +746,8 @@
             const origLabel = submitBtn ? submitBtn.textContent : '';
             if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '처리 중...'; }
             try {
+                const dup = await _signupDupCheck(phone, email);
+                if (dup) { _kakaoSignupDupNotice(dup); return; }
                 const { error } = await supabaseClient.from('profiles').insert([{
                     id: genUUID(),
                     kakao_id: state.user.kakaoId,
@@ -736,6 +755,7 @@
                     status: 'pending',
                     role: '일반'
                 }]);
+                if (error && /^DUP_/.test(String(error.code || ''))) { _kakaoSignupDupNotice({ message: error.message, rejected: /운영진/.test(error.message) }); return; }
                 if (error) { showToast('가입 신청 실패: ' + error.message, 5000); return; }
                 hideKakaoSignupModal();
                 showToast('가입 신청이 완료되었습니다. 관리자 승인을 기다려주세요.');
@@ -2144,7 +2164,7 @@
             } else {
                 result = await supabaseClient.from('profiles').update({ phone, instruments, music_taste }).eq('id', profileId);
             }
-            if (result.error) { showToast('저장 실패: ' + result.error.message); return; }
+            if (result.error) { showToast(/^DUP_/.test(String(result.error.code || '')) ? result.error.message : '저장 실패: ' + result.error.message, 6000); return; }
             showToast(isNew ? '가입 신청이 완료되었습니다. 관리자 승인을 기다려주세요.' : '프로필이 저장되었습니다.');
             if (isNew) {
                 const regName = document.getElementById('regName') ? document.getElementById('regName').value.trim() : (state.user && state.user.nickname) || '';

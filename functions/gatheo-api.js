@@ -359,6 +359,7 @@ export const POLICY = {
             }
             if (spec.op === 'upsert') return deny(NEED_ROLE);
             if (a.p) return deny('이미 가입 신청된 계정입니다.');
+            { const dup = await findSignupDup(env, { phone: v.phone, email: v.email, exceptId: a.sbUid }); if (dup) return deny(dup.message, dup.code); }
             const out = {}; for (const k of SIGNUP_COLS) if (k in v) out[k] = v[k];
             out.status = 'pending'; out.role = '일반';
             // 카카오 ID 는 카카오 가입(요청 행에 kakao_id 가 있을 때)만 붙인다 — 이메일 가입에 브라우저에 남아 있던 카카오가 딸려 붙지 않게(2026-11-30)
@@ -530,6 +531,36 @@ async function dbAction(env, actors, body) {
     return emptyOut || first;
 }
 
+// ── 가입 중복 확인(2026-11-30) — 같은 연락처·이메일의 게더링 계정이 이미 있으면 가입 신청을 받지 않는다 ──
+//   종전엔 이메일 가입만 「같은 이메일」을 (Supabase 가) 막았고, 카카오 가입·연락처는 아무 확인이 없어 한 사람이 계정을 둘 만들 수 있었다.
+//   돌려주는 것은 「있다/없다 + 어느 칸 + 거절 여부」뿐(이름·이메일 없음).
+const DUP_MSG = {
+    phone: '이미 가입된 연락처입니다. 기존 계정으로 로그인해주세요.',
+    email: '이미 가입된 이메일입니다. 기존 계정으로 로그인해주세요.',
+    rejected: '가입할 수 없는 정보입니다. 운영진에게 문의해주세요.',
+};
+const orVal = (v) => '"' + String(v).replace(/[\\"]/g, '') + '"';
+export async function findSignupDup(env, { phone, email, exceptId } = {}) {
+    const d = digits(phone || ''), em = String(email || '').trim();
+    const conds = [];
+    if (d.length >= 10) {
+        const hy = d.length === 11 ? `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}` : `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+        conds.push(`phone.eq.${orVal(d)}`, `phone.eq.${orVal(hy)}`);
+    }
+    if (/^[^\s@"(),]+@[^\s@"(),]+\.[^\s@"(),]+$/.test(em)) conds.push(`email.ilike.${orVal(em.replace(/[*%]/g, ''))}`); // 대소문자 무시
+    if (!conds.length) return null;
+    const r = await sbFetch(env, `profiles?select=id,phone,email,status,member_type&or=(${enc(conds.join(','))})&limit=20`);
+    if (!r.ok) return null; // 확인하지 못하면 막지 않는다
+    const rows = ((await r.json().catch(() => [])) || []).filter(x => x.member_type !== 'band' && String(x.id) !== String(exceptId || ''));
+    if (!rows.length) return null;
+    const byPhone = rows.find(x => d.length >= 10 && digits(x.phone || '') === d);
+    const byEmail = rows.find(x => em && String(x.email || '').toLowerCase() === em.toLowerCase()); // ilike 의 _ 가 한 글자 아무거나와 맞는 것을 걸러낸다
+    const hit = byPhone || byEmail;
+    if (!hit) return null;
+    const field = byPhone ? 'phone' : 'email';
+    const rejected = hit.status === 'rejected';
+    return { field, rejected, code: field === 'phone' ? 'DUP_PHONE' : 'DUP_EMAIL', message: rejected ? DUP_MSG.rejected : DUP_MSG[field] };
+}
 const SPACE_KEYS = ['door_1f', 'door_b1', 'ops_contact', 'sound_contact']; // js/app-6-band.js BAND_SETTING_KEYS 와 같은 목록
 const maskEmail = (email) => {
     const [local, domain] = String(email).split('@');
@@ -537,7 +568,7 @@ const maskEmail = (email) => {
     return masked + '@' + (domain || '');
 };
 
-export async function handle(env, body) {
+export async function handle(env, body, meta = {}) {
     const action = String(body.action || '');
     if (action === 'ping') return [200, { ok: true }];
 
@@ -582,6 +613,21 @@ export async function handle(env, body) {
         const rows = r.ok ? ((await r.json().catch(() => [])) || []) : [];
         const hit = rows.find(p => p.email && digits(p.phone) === digits(phone));
         return [200, { ok: true, masked: hit ? maskEmail(hit.email) : null }];
+    }
+
+    // 가입 전에 같은 연락처·이메일이 있는지 — 누구나(가입 전이라 신원 없음). IP 당 1시간 30회(표 auth_attempts 가 없으면 제한 없이).
+    if (action === 'signup_check') {
+        const ip = String(meta.ip || '').slice(0, 64);
+        if (ip) {
+            const since = enc(new Date(Date.now() - 3600 * 1000).toISOString());
+            const c = await sbFetch(env, `auth_attempts?select=id&scope=eq.signup-check&ip=eq.${enc(ip)}&created_at=gte.${since}&limit=40`);
+            if (c.ok) {
+                if ((((await c.json().catch(() => [])) || []).length) >= 30) return [429, { ok: false, error: 'rate_limited', message: '요청이 많습니다. 잠시 후 다시 시도해주세요.' }];
+                await sbFetch(env, 'auth_attempts', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([{ scope: 'signup-check', ip }]) }).catch(() => {});
+            }
+        }
+        const dup = await findSignupDup(env, { phone: body.phone, email: body.email });
+        return [200, dup ? { ok: true, dup: true, field: dup.field, rejected: dup.rejected, message: dup.message } : { ok: true, dup: false }];
     }
 
     const { bad, actors } = await resolveActors(env, body);
@@ -802,7 +848,8 @@ export async function onRequestPost({ request, env }) {
     try { body = await request.json(); } catch (_) { return send(400, { ok: false, error: 'bad_request', message: '잘못된 요청입니다.' }); }
     if (!body || typeof body !== 'object') return send(400, { ok: false, error: 'bad_request', message: '잘못된 요청입니다.' });
     try {
-        const [status, obj] = await handle(env, body);
+        const ip = String(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || '').split(',')[0].trim();
+        const [status, obj] = await handle(env, body, { ip });
         return send(status, obj);
     } catch (e) {
         console.error('gatheo-api:', e && e.stack || e);

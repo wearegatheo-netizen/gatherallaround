@@ -182,14 +182,20 @@
             const origLabel = submitBtn ? submitBtn.textContent : '';
             if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '처리 중...'; }
             try {
+                // 같은 연락처·이메일의 계정이 이미 있으면 받지 않는다(2026-11-30) — 로그인 계정을 만들기 전에 확인
+                const dup = await _signupDupCheck(phone, email);
+                if (dup) { showErr(dup.rejected ? dup.message : dup.message + ' 비밀번호를 잊었다면 로그인 화면의 「비밀번호 찾기」를 이용해주세요.'); return; }
                 const { data, error } = await supabaseClient.auth.signUp({ email, password });
-                if (error) { showErr('회원가입 실패: ' + error.message); return; }
+                if (error) { showErr(/already|registered|exist/i.test(String(error.message || '')) ? '이미 가입된 이메일입니다. 로그인하거나 「비밀번호 찾기」를 이용해주세요.' : '회원가입 실패: ' + error.message); return; }
                 if (!data.user) { showErr('회원가입 처리에 문제가 발생했습니다.'); return; }
+                // ⚠ Supabase 가 「이메일 확인」을 쓰는 설정이면, 이미 가입된 이메일에 오류 대신 **가짜 사용자**(identities 가 빈 배열, id 는 무작위)를 돌려준다.
+                //   종전엔 그 id 로 프로필을 넣어 같은 이메일의 가입 신청이 한 줄 더 생겼다(로그인도 안 되는 계정).
+                if (Array.isArray(data.user.identities) && data.user.identities.length === 0) { showErr('이미 가입된 이메일입니다. 로그인하거나 「비밀번호 찾기」를 이용해주세요.'); return; }
 
                 const { error: pErr } = await supabaseClient.from('profiles').insert([{
                     id: data.user.id, name, phone, email, instruments, music_taste, status: 'pending'
                 }]);
-                if (pErr) { showErr('프로필 저장 실패: ' + pErr.message); return; }
+                if (pErr) { showErr(/^DUP_/.test(String(pErr.code || '')) ? pErr.message : '프로필 저장 실패: ' + pErr.message); return; }
 
                 sendAdminPush('🙋 새 가입 신청', `${name} · ${instruments || '세션 미입력'}`);
                 showPendingScreen(name);

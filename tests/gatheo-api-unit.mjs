@@ -441,6 +441,40 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     ok('카카오 가입(+합주팀 세션): 내 카카오 ID 로', !r.error && last().body[0].kakao_id === 'k-none', JSON.stringify(last().body));
     canned = {};
 }
+// ── 4g. 가입 중복 확인(같은 연락처·이메일) ──
+{
+    const EX = [
+        { id: 'p-1', phone: '010-1111-2222', email: 'Old@Example.com', status: 'approved' },
+        { id: 'p-2', phone: '01033334444', email: 'rej@example.com', status: 'rejected' },
+        { id: 'p-3', phone: '010-5555-6666', email: 'team@band.gatheo.kr', status: 'approved', member_type: 'band' },
+    ];
+    const lookup = (path) => { const q = path.split('or=(')[1] || ''; return json(EX.filter(x => q.includes(`phone.eq."${x.phone}"`) || q.toLowerCase().includes(`email.ilike."${x.email.toLowerCase()}"`))); };
+    canned = { 'profiles?select=id,phone,email,status,member_type': lookup, 'auth_attempts?select': [] };
+    let st, b;
+    [st, b] = await handle(env, { action: 'signup_check', phone: '01011112222', email: 'new@example.com' }, { ip: '1.2.3.4' });
+    ok('중복 확인: 같은 연락처(하이픈 없이 넣어도) → 중복', st === 200 && b.dup === true && b.field === 'phone' && /이미 가입된 연락처/.test(b.message) && !JSON.stringify(b).includes('Old@'), JSON.stringify(b));
+    ok('중복 확인: 요청 기록(IP) 남김', log.some(l => l.method === 'POST' && l.path === 'auth_attempts' && l.body[0].scope === 'signup-check'));
+    [st, b] = await handle(env, { action: 'signup_check', phone: '010-9999-0000', email: 'Old@Example.com' });
+    ok('중복 확인: 같은 이메일 → 중복', b.dup === true && b.field === 'email');
+    [st, b] = await handle(env, { action: 'signup_check', phone: '010-3333-4444', email: 'x@example.com' });
+    ok('중복 확인: 거절된 계정과 겹치면 「운영진에게 문의」', b.dup === true && b.rejected === true && /운영진/.test(b.message));
+    [st, b] = await handle(env, { action: 'signup_check', phone: '010-5555-6666', email: 'x@example.com' });
+    ok('중복 확인: 합주팀 계정의 연락처는 중복 아님', b.dup === false);
+    [st, b] = await handle(env, { action: 'signup_check', phone: '010-7777-8888', email: 'fresh@example.com' });
+    ok('중복 확인: 없으면 통과', st === 200 && b.dup === false);
+    canned = { ...canned, 'auth_attempts?select': Array.from({ length: 30 }, (_, i) => ({ id: i })) };
+    [st, b] = await handle(env, { action: 'signup_check', phone: '010-1111-2222', email: '' }, { ip: '1.2.3.4' });
+    ok('중복 확인: 같은 IP 1시간 30회 → 429', st === 429);
+    canned = { 'profiles?select=id,phone,email,status,member_type': lookup };
+    // 가입 insert 자체도 막는다(화면을 거치지 않아도)
+    let r = await db({ session: await sess('k-none') }, 'profiles', [['insert', [{ id: '13131313-1313-4131-8131-131313131313', kakao_id: 'k-none', name: '또가입', phone: '010-1111-2222', email: 'a@example.com' }]]]);
+    ok('카카오 가입: 같은 연락처면 거부(DUP_PHONE)', !!r.error && r.error.code === 'DUP_PHONE' && !log.some(l => l.method === 'POST' && l.path.startsWith('profiles')), JSON.stringify(r.error));
+    r = await db({}, 'profiles', [['insert', [{ id: '13131313-1313-4131-8131-131313131313', name: '또가입', phone: '010-0000-1234', email: 'old@example.com' }]]]);
+    ok('이메일 가입(세션 없음): 같은 이메일이면 거부(DUP_EMAIL)', !!r.error && /^DUP_/.test(r.error.code), JSON.stringify(r.error));
+    r = await db({ session: await sess('k-none') }, 'profiles', [['insert', [{ id: '13131313-1313-4131-8131-131313131313', kakao_id: 'k-none', name: '새사람', phone: '010-7777-8888', email: 'fresh@example.com' }]]]);
+    ok('겹치지 않으면 가입 신청 접수', !r.error && last().method === 'POST' && last().body[0].status === 'pending');
+    canned = {};
+}
 // ── 5. 운영 도구(운영 총괄만) ──
 {
     const sup = await sess('k-sup'), mem = await sess('k-member');
