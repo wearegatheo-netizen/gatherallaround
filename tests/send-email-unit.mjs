@@ -158,8 +158,11 @@ const resendCall = () => {
   const m = sent(); const mb = m ? JSON.parse(m.body) : {};
   chk('재설정: 메일 수신자·링크(?pwreset=토큰, https)', mb.to === 'member@example.com' && mb.html.includes('https://gatherallaround.com/?pwreset=' + TOKEN) && mb.text.includes('?pwreset=' + TOKEN));
   chk('재설정: 메일에 #해시 링크 없음', !/gatherallaround\.com\/#/.test(mb.html));
-  const mark = calls.find(c => c.url.includes('auth_attempts') && c.method === 'POST'); const rows = mark ? JSON.parse(mark.body) : [];
-  chk('재설정: 속도 제한 기록 2행(IP·이메일 해시) — 이메일 원문 없음', rows.length === 2 && rows.every(x => x.scope === 'pw-reset') && !JSON.stringify(rows).includes('member@'));
+  const marks = () => calls.filter(c => c.url.includes('auth_attempts') && c.method === 'POST').map(c => JSON.parse(c.body)[0]);
+  const isEmailMark = (x) => /^e:[0-9a-f]{32}$/.test(String(x && x.ip));
+  let mk = marks();
+  chk('재설정: 속도 제한 기록 — 요청(IP) 먼저, 발송 뒤 이메일 해시(원문 없음)', mk.length === 2 && mk.every(x => x.scope === 'pw-reset') && !isEmailMark(mk[0]) && isEmailMark(mk[1]) && !JSON.stringify(mk).includes('member@')
+    && calls.findIndex(c => c.url.includes('api.resend.com')) < calls.map(c => c.url.includes('auth_attempts') && c.method === 'POST').lastIndexOf(true), JSON.stringify(mk));
 
   mockFetch(routes({ linkStatus: 404, linkBody: { code: 404, error_code: 'user_not_found', msg: 'User not found' } }));
   r = await run({ action: 'pw_reset', email: 'nobody@example.com' }); j = await r.json();
@@ -167,7 +170,7 @@ const resendCall = () => {
 
   mockFetch(routes({ attempts: (rec) => (rec.url.includes('ip=eq.e%3A') ? [{ id: 1 }] : []) }));
   r = await run({ action: 'pw_reset', email: 'member@example.com' }); j = await r.json();
-  chk('재설정: 같은 이메일 5분 안 재요청 → ok 지만 메일·토큰 발급 없음', j.ok === true && !sent() && !calls.some(c => c.url.includes('generate_link')));
+  chk('재설정: 같은 이메일 5분 안 재요청 → ok(recent) 지만 메일·토큰 발급 없음', j.ok === true && j.recent === true && !sent() && !calls.some(c => c.url.includes('generate_link')));
 
   mockFetch(routes({ attempts: (rec) => (rec.url.includes('ip=eq.e%3A') ? [] : [1, 2, 3, 4, 5, 6].map(id => ({ id }))) }));
   r = await run({ action: 'pw_reset', email: 'member@example.com' });
@@ -184,10 +187,13 @@ const resendCall = () => {
   mockFetch(routes({ resendStatus: 500 }));
   r = await run({ action: 'pw_reset', email: 'member@example.com' }); j = await r.json();
   chk('재설정: Resend 실패 → ok:false', j.ok === false && j.error === 'resend');
+  // 2026-11-30: 발송에 실패했으면 「이 주소로 보냄」 기록을 남기지 않는다 — 곧바로 다시 눌러도 조용히 삼키지 않게
+  chk('재설정: 발송 실패 때는 이메일 해시 기록 없음(다시 누르면 다시 시도)', marks().length === 1 && !isEmailMark(marks()[0]), JSON.stringify(marks()));
 
   mockFetch(routes({ linkStatus: 500, linkBody: { msg: 'boom' } }));
   r = await run({ action: 'pw_reset', email: 'member@example.com' }); j = await r.json();
   chk('재설정: 토큰 발급 실패 → ok:false', j.ok === false && j.error === 'link' && !sent());
+  chk('재설정: 토큰 발급 실패 때도 이메일 해시 기록 없음', marks().length === 1 && !isEmailMark(marks()[0]));
 
   mockFetch(routes());
   r = await run({ action: 'pw_reset', email: 'vandor@band.gatheo.kr' }); j = await r.json();

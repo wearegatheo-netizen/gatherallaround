@@ -197,8 +197,10 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
 
     // 두 신원(카카오 + 합주팀)
     r = await db({ ...mem, sb_token: 'jwt-badmin' }, 'time_blocks', [['delete'], ['eq', 'id', 'b1']]); ok('둘 중 통과하는 신원으로', !r.error);
-    r = await db({ ...mem, sb_token: 'jwt-band', prefer: 'sb' }, 'profiles', [['select', '*']]); ok('prefer sb → 팀 본인 행', last().path.includes(`id=eq.${P.band.id}`));
-    r = await db({ ...mem, sb_token: 'jwt-band' }, 'profiles', [['select', '*']]); ok('기본은 카카오 멤버', last().path.includes('member_type.neq.band'));
+    canned = { 'profiles?': [{ id: 'row' }] };
+    r = await db({ ...mem, sb_token: 'jwt-band', prefer: 'sb' }, 'profiles', [['select', '*']]); ok('prefer sb → 팀 본인 행', log.length === 1 && last().path.includes(`id=eq.${P.band.id}`));
+    r = await db({ ...mem, sb_token: 'jwt-band' }, 'profiles', [['select', '*']]); ok('기본은 카카오 멤버', log.length === 1 && last().path.includes('member_type.neq.band'));
+    canned = {};
     r = await db({ session: 'x.y', sb_token: 'jwt-band' }, 'profiles', [['select', '*']]); ok('한쪽만 유효해도 진행', !r.error);
 
     // DB 오류·single
@@ -388,6 +390,55 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
         && b.settings.door_1f === '9999*');
     canned = { 'band_settings?on_conflict': () => json({ code: 'PGRST205', message: "Could not find the table 'public.band_settings' in the schema cache" }, 404) };
     [st, b] = await handle(env, { action: 'space_info_save', settings: {}, ...sup }); ok('공간 안내 저장: 표 없음 → no_table + SQL 파일 안내', st === 409 && b.error === 'no_table' && /20261124_band_settings\.sql/.test(b.message));
+    canned = {};
+}
+// ── 4f. 두 신원(카카오 세션 + 이메일/합주팀 세션)을 같이 보낼 때 — 2026-11-30 「이메일 로그인하면 프로필 정보를 불러올 수 없습니다」 ──
+//   같은 브라우저에 카카오 로그인 흔적(미가입·승인 대기·다른 계정)이 남아 있어도 이메일·합주팀 로그인의 「내 프로필」 조회가 돼야 한다.
+{
+    const DB = { ...P };                                     // 가짜 DB: id / kakao_id / member_type 필터를 실제로 건다
+    const rowsFor = (path) => {
+        const q = path.split('?')[1] || '';
+        let rows = Object.values(DB);
+        for (const part of q.split('&')) {
+            let m = part.match(/^(id|kakao_id|member_type|status)=eq\.(.+)$/); if (m) rows = rows.filter(r => String(r[m[1]]) === m[2]);
+            if (part === 'or=(member_type.is.null,member_type.neq.band)') rows = rows.filter(r => r.member_type !== 'band');
+        }
+        return rows;
+    };
+    canned = { 'profiles?': (path, method) => (method === 'GET' ? json(rowsFor(path)) : new Response(null, { status: 204 })) };
+    const one = (id) => [['select', '*'], ['eq', 'id', id], ['single']];
+    const none = { session: await sess('k-none') }, pend = { session: await sess('k-pend') }, mem = { session: await sess('k-member') };
+    let r;
+    r = await db({ ...none, sb_token: 'jwt-email' }, 'profiles', one(P.email.id));
+    ok('카카오(미가입) 세션 + 이메일 로그인 → 내 프로필', !r.error && r.data && r.data.id === P.email.id, JSON.stringify(r.error));
+    ok('… 이메일 신원으로 한 번에(가리키는 프로필의 주인 먼저)', log.length === 1 && log[0].path.includes(`id=eq.${P.email.id}`) && !/kakao_id=eq/.test(log[0].path), log.map(l => l.path).join(' | '));
+    r = await db({ ...pend, sb_token: 'jwt-email' }, 'profiles', one(P.email.id));
+    ok('카카오(승인 대기 — 새로 가입 신청한 계정) 세션 + 이메일 로그인 → 내 프로필', !r.error && r.data && r.data.id === P.email.id, JSON.stringify(r.error));
+    r = await db({ ...mem, sb_token: 'jwt-band' }, 'profiles', one(P.band.id));
+    ok('카카오(게더링 멤버) 세션 + 합주팀 로그인 → 팀 프로필', !r.error && r.data && r.data.id === P.band.id, JSON.stringify(r.error));
+    r = await db({ ...mem, sb_token: 'jwt-email' }, 'profiles', one(P.email.id));
+    ok('카카오(다른 멤버) 세션 + 이메일 로그인 → 내 프로필', !r.error && r.data && r.data.id === P.email.id);
+    // 카카오 로그인 쪽: 합주팀 세션이 같이 있어도 내 카카오 프로필 · 미가입이면 「없음」
+    r = await db({ ...mem, sb_token: 'jwt-band' }, 'profiles', [['select', '*'], ['eq', 'kakao_id', 'k-member'], ['maybeSingle']]);
+    ok('카카오 로그인 + 합주팀 세션 → 카카오 프로필', !r.error && r.data && r.data.id === P.member.id && log.length === 1);
+    r = await db({ ...none, sb_token: 'jwt-band' }, 'profiles', [['select', '*'], ['eq', 'kakao_id', 'k-none'], ['maybeSingle']]);
+    ok('카카오(미가입) 로그인 + 합주팀 세션 → 없음(오류 아님)', !r.error && r.data === null);
+    // 조회가 비면 다음 신원으로 — 주인을 못 가리는 조회(필터 없음)
+    r = await db({ ...none, sb_token: 'jwt-email' }, 'profiles', [['select', 'id,name']]);
+    ok('목록 조회: 미가입 카카오로는 0건 → 이메일 멤버 신원으로 다시', !r.error && Array.isArray(r.data) && r.data.some(x => x.id === P.member.id) && log.length === 2, String(r.data && r.data.length));
+    r = await db({ ...none }, 'profiles', one(P.email.id));
+    ok('신원이 하나뿐이면 종전대로(남의 행은 안 보임)', !!r.error && r.error.code === 'PGRST116');
+    // 쓰기: 내 프로필 수정은 그 프로필의 주인 신원으로(카카오 「본인 행」 필터가 0건 수정으로 삼키지 않게)
+    r = await db({ ...pend, sb_token: 'jwt-email' }, 'profiles', [['update', { phone: '010' }], ['eq', 'id', P.email.id]]);
+    ok('이메일 멤버의 내 정보 수정(카카오 승인 대기 세션이 같이 있어도)', !r.error && last().method === 'PATCH' && last().path.includes(`id=eq.${P.email.id}`) && !/kakao_id=eq/.test(last().path), last().path);
+    // 가입: 이메일 가입에 브라우저에 남아 있던 카카오가 딸려 붙지 않는다 · 카카오 가입은 종전대로 내 카카오 ID
+    canned = {};
+    r = await db({ ...none, sb_token: 'jwt-new' }, 'profiles', [['insert', [{ id: SB['jwt-new'].id, name: '새멤버', phone: '010', status: 'pending' }]]]);
+    ok('이메일 가입(+남아 있던 카카오 세션): 카카오 ID 안 붙음 · id = 내 계정', !r.error && last().body[0].id === SB['jwt-new'].id && !('kakao_id' in last().body[0]), JSON.stringify(last().body));
+    r = await db({ ...none }, 'profiles', [['insert', [{ id: '12121212-1212-4121-8121-121212121212', name: '카카오가입', status: 'pending' }]]]);
+    ok('카카오 세션만 있고 kakao_id 없는 가입 행: 카카오 ID 안 붙음', !r.error && !('kakao_id' in last().body[0]));
+    r = await db({ ...none, sb_token: 'jwt-band' }, 'profiles', [['insert', [{ id: '12121212-1212-4121-8121-121212121212', kakao_id: 'k-none', name: '카카오가입' }]]]);
+    ok('카카오 가입(+합주팀 세션): 내 카카오 ID 로', !r.error && last().body[0].kakao_id === 'k-none', JSON.stringify(last().body));
     canned = {};
 }
 // ── 5. 운영 도구(운영 총괄만) ──

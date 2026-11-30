@@ -233,13 +233,19 @@
             return !!ping.down || ping.status === 0; // 서버 없음·오프라인이면 막지 않는다
         }
         // 서버에 보낼 신원 — 카카오 세션과 Supabase 세션이 같이 있으면 둘 다(합주팀 화면이면 prefer:'sb')
+        // ⚠ 2026-11-30: 이메일로 로그인한 멤버에게는 카카오 신원을 「연결된 내 카카오」일 때만 같이 보낸다.
+        //   종전엔 브라우저에 남아 있던 카카오 세션·토큰(로그인 시도만 한 미가입 카카오, 호스트 센터·포스터 꾸미기 로그인 등)을 무조건 같이 보내
+        //   서버가 그 카카오 신원으로 먼저 실행했고, 이메일 계정의 프로필 조회·내 정보 수정이 0건이 됐다(「프로필 정보를 불러올 수 없습니다」).
+        //   로그인 도중(state.user 없음)은 누구로 들어오는 중인지 여기서 알 수 없어 둘 다 보내고, 서버(dbAction orderActors)가 요청이 가리키는 프로필의 주인을 고른다.
         async function _gwIds(opts = {}) {
             const ids = {};
-            const kakaoUser = state.user && state.user.authType !== 'email' ? state.user.kakaoId : null;
+            const emailUser = !!(state.user && state.user.authType === 'email');
+            const kakaoUser = state.user && !emailUser ? state.user.kakaoId : null;
             let s = _gwSessionGet();
             if (s && kakaoUser && String(s.k) !== String(kakaoUser)) { _gwSessionClear(); s = null; }
+            if (emailUser && s && !(state.user.linkedKakao && String(s.k) === String(state.user.linkedKakao))) s = null; // 내 카카오가 아닌 세션은 이 계정의 요청에 싣지 않는다(지우지는 않음)
             if (s) ids.session = s.t;
-            else {
+            else if (!emailUser) {
                 const kt = _gwKakaoToken();
                 let t = kt ? await _gwLogin(kt) : null;
                 if (!t && !_gwDown && kakaoUser && opts.interactive) { const nt = await _gwKakaoPopup(); t = nt ? await _gwLogin(nt) : null; }
@@ -247,7 +253,7 @@
             }
             try { const { data } = await supabaseClient.auth.getSession(); if (data && data.session && data.session.access_token) ids.sb_token = data.session.access_token; } catch (_) {}
             const bandEl = document.getElementById('band-main-content');
-            if (ids.sb_token && (state.bandProfile && bandEl && !bandEl.classList.contains('hidden') || !ids.session)) ids.prefer = 'sb';
+            if (ids.sb_token && (emailUser || state.bandProfile && bandEl && !bandEl.classList.contains('hidden') || !ids.session)) ids.prefer = 'sb';
             return ids;
         }
         // 전용 액션(조회·취소·계정 찾기). 서버 함수가 없으면 { down:true } — 호출부가 종전 방식으로 처리

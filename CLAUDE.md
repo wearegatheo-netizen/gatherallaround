@@ -307,6 +307,11 @@
   `20261110_gatheo_lockdown.sql`(13개 표 기존 정책 전부 삭제 → 쓰기 정책 없음, 읽기는 profiles 본인 행만(authenticated)·나머지 공개, performance_bookings 는 달력용 컬럼만 grant; 파일 끝에 되돌리기 SQL) — **새 사이트 배포·확인 뒤 실행**. 잠금 전에도 코드는 동작(service role).
   남은 것: community_applications(신청자 이름·연락처)·community_visits 는 종전 그대로 anon, documents 읽기 공개, time_blocks 겹침은 DB 트리거가 안 봄.
   테스트 `tests/gatheo-api-unit.mjs`(122)·`tests/ui-gatheo-gw.js`(26, `/gatheo-api` 가짜 route), 마이그레이션은 로컬 PG16 으로 검증(동시 6건 중 1건만 성공·anon 쓰기 거부·대관 이름 컬럼 거부).
+  **⚠ 두 신원을 같이 보낼 때의 로그인 버그(2026-11-30, 멤버 제보 「프로필 정보 계속 못 부른다고 뜸」)**: `_gwIds` 는 브라우저에 남아 있는 카카오 세션(`gaa_session`)·살아 있는 카카오 토큰(게더링 카카오 로그인 **시도**만 했거나 호스트 센터·포스터 꾸미기에 카카오로 로그인한 흔적)을 이메일 세션과 **같이** 보내고, 서버는 카카오 신원을 먼저 썼다.
+  그 카카오가 미가입·승인 대기면 profiles 조회에 「본인 행만」 필터(`kakao_id=eq.<카카오>`)가 붙어 이메일 계정 행이 0건 → `checkEmailUserApproval` 이 「프로필 정보를 불러올 수 없습니다」 로 멈췄다(로그인 불가; 게더링 카카오 멤버인 사람이 합주팀 계정으로 로그인할 때도 같은 이유로 실패). 막힌 사람이 카카오로 새로 가입 신청해 **중복 계정**이 생기는 원인이기도 했다(→ 관리자 [중복 · 통합]).
+  지금: **서버** `dbAction` — ① `orderActors`: profiles 요청이 가리키는 프로필(`id`/`kakao_id` eq 필터, 가입 insert 의 `id`/`kakao_id`)의 주인인 신원을 먼저 ② 조회(select)가 비면(`emptyRead`) 다음 신원으로 다시 ③ 가입 insert 의 `kakao_id` 는 요청 행에 kakao_id 가 있을 때만(값은 내 카카오로 강제) — 이메일 가입에 남아 있던 카카오가 딸려 붙지 않게.
+  **화면** `_gwIds` — 이메일로 로그인한 멤버(`authType:'email'`)는 카카오 세션을 **연결된 내 카카오(`linkedKakao`)일 때만** 싣고(저장된 세션은 지우지 않음) `prefer:'sb'`, 카카오 토큰 자동 교환도 안 한다. 로그인 도중(state.user 없음)은 둘 다 보내고 서버가 고른다.
+  프로필 조회 실패 문구는 행 없음(PGRST116·data 없음 → 「로그인은 됐지만 가입 정보를 찾지 못했습니다. 운영진에게 문의」)과 통신 오류(「잠시 후 다시」)를 구분하고 `_gaaReportError('login', …)` 로 오류 기록에 남긴다. **새 gw 정책에서 「본인 행만」 필터를 쓸 때는 신원이 둘인 요청을 같이 테스트할 것.** 테스트 `tests/gatheo-api-unit.mjs`(204, 4f절)·`tests/ui-gatheo-gw.js`(67, 14절).
 - **외부 라이브러리 자체 호스팅(2026-11-10)**: supabase-js 2.119.0·marked 18.2.0(UMD)·DOMPurify 3.4.17 을 `vendor/<이름>/<파일>.v<버전>…js` 로(파일명에 버전 = `/vendor/*` 불변 캐시, npm pack 으로 받음 — 컨테이너에서 jsdelivr 는 막혀 있음). index.html·wappen/index.html 의 `<script src>` 는 `/vendor/…` 절대 경로.
   종전엔 버전 없는 jsdelivr 주소(`npm/marked/marked.min.js` 는 최신 marked 에 그 파일이 없어 깨졌을 수 있음). 올릴 땐 새 파일을 넣고 태그 경로를 바꾼다. 남은 외부 스크립트: 카카오 SDK 1.43.0(버전 고정)·GTM, 스타일: Pretendard(버전 고정).
 - **포털로 버튼(2026-11-10)**: 게더링 앱 바 맨 왼쪽 `.cm-ib.gt-back`·합주팀 `.band-header .band-back` = `showPortal()`. **로그아웃하지 않는다**(포털 [게더링]/[고정 합주팀] 이 복구된 세션으로 바로 재진입; 자동 로그아웃은 카카오 토큰을 같이 쓰는 호스트 센터 로그인까지 끊어 채택 안 함).
@@ -362,6 +367,8 @@
   **메일 발송**: `_sendPwResetMail(email)` — ① `/send-email {action:'pw_reset', email}`(`functions/send-email.js handlePwReset`: 우리 출처만 · 서비스 롤 `POST /auth/v1/admin/generate_link {type:'recovery'}` 로 토큰만 발급(메일 X) → Resend 로 `https://gatherallaround.com/?pwreset=<hashed_token>` 링크 메일(`buildPwResetEmail`) ·
   속도 제한 `auth_attempts`(scope `pw-reset`, ip 칸에 IP / `e:<이메일 sha256 앞 32>`): IP 1시간 6회 → 429, 같은 이메일 5분 1통(조용히 ok) · 없는 이메일도 ok(가입 여부 비노출) · `@band.gatheo.kr` 는 메일 없음 · Resend 키·속도 제한 표가 없거나 실패면 `ok:false`)
   → ② `ok:false`/404 면 종전 `resetPasswordForEmail(email, {redirectTo: origin + '/'})`(Supabase 기본 메일 — **시간당 2통 제한**, 커스텀 SMTP 미설정으로 보임), 429 는 우회하지 않고 안내. `/send-email` GET 진단 `재설정메일_속도제한_표`·`재설정메일_발송방식`.
+  **「보냄」 기록은 발송 성공 뒤에만(2026-11-30)**: 종전엔 요청(IP)·이메일 해시 두 줄을 발송 **전에** 남겨, 첫 발송이 실패(토큰 발급·Resend 오류)한 뒤 5분 안에 다시 누르면 「방금 보낸 주소」로 보고 메일 없이 ok 를 돌려줬다(화면은 「보냈습니다」, 실제 발송 없음·기본 메일 폴백도 안 탐). 지금은 IP 줄만 먼저, 이메일 해시 줄은 Resend 가 성공한 뒤. 5분 안 재요청은 `{ok:true, recent:true}` → 화면 「조금 전에 보냈습니다 … 5분 뒤 다시」.
+  `/send-email` GET 진단 추가: `재설정메일_최근24시간 {요청, 발송_기록}`(개인정보 없음)·`Resend_도메인`(이름: 상태 — verified 가 아니면 메일이 안 나간다; 발송 전용 키면 「확인 불가」).
   마이 › 비밀번호 변경 아래 [현재 비밀번호를 잊었어요 · 재설정 메일 받기]=`gtSendMyPwReset`(내 이메일로 같은 경로). 합주팀 계정(가짜 이메일)은 대상 아님.
   **카카오 연결**: 종전엔 카카오로 처음 들어온 사람이 가입 모달 「기존 계정 연동」에서 **이름+전화번호만** 맞추면 그 프로필에 자기 카카오가 붙었다(멤버 연락처를 아는 누구나 남의 계정으로 들어올 수 있었음) + 연결해도 이메일 로그인 때 만든 예약·글(`kakao_id` = 계정 id)과 카카오 로그인 기록(카카오 ID)이 따로 놀았다.
   지금: 서버 `/gatheo-api` **`kakao_link_self`** — 「이메일 계정 주인」(`sb_token`)과 「카카오 계정 주인」(`kakao_token` 또는 서버 세션) **둘 다** 확인돼야 `profiles.kakao_id` 를 채운다(게더링 계정만 · 이미 다른 카카오와 연결 409 `linked_other` · 그 카카오가 다른 프로필에 있음 409 `kakao_taken` · 같은 카카오면 멱등) + `syncIdentity`(reservations.kakao_id · comments.kakao_id · polls.created_by 의 계정 id → 카카오 ID).

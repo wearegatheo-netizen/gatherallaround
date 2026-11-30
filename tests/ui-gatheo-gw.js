@@ -340,6 +340,35 @@ const FAKE_SB = `
   await p.evaluate(() => { document.getElementById('docsTest')?.remove(); logoutUI(); });
   chk('로그아웃하면 받아 둔 출입 번호를 비움', await p.evaluate(() => state.spaceInfo === null));
 
+  // 14. 이메일로 로그인한 멤버의 요청에는 「내 카카오가 아닌」 카카오 세션을 싣지 않는다(2026-11-30 「프로필 정보를 불러올 수 없습니다」)
+  await setup(); api.length = 0;
+  const idsOf = (user) => p.evaluate(async (user) => {
+    window.__sbSession = { access_token: 'sb-jwt', user: { id: 'e1' } };
+    state.user = user;                                  // 저장된 카카오 세션은 k-me 것(setup)
+    await supabaseClient.from('profiles').select('*').eq('id', 'e1').single();
+    return localStorage.getItem('gaa_session') ? 'kept' : 'gone';
+  }, user);
+  let kept = await idsOf({ nickname: '이메일멤버', kakaoId: 'e1', profileId: 'e1', linkedKakao: null, authType: 'email', role: '일반' });
+  let rq = api.find(a => a.table === 'profiles');
+  chk('이메일 멤버(카카오 미연결): 이메일 신원만 보냄 · 저장된 카카오 세션은 지우지 않음', !!rq && rq.sb_token === 'sb-jwt' && !('session' in rq) && rq.prefer === 'sb' && kept === 'kept', JSON.stringify(rq));
+  api.length = 0;
+  await idsOf({ nickname: '이메일멤버', kakaoId: 'k-other', profileId: 'e1', linkedKakao: 'k-other', authType: 'email', role: '일반' });
+  rq = api.find(a => a.table === 'profiles');
+  chk('이메일 멤버(다른 카카오와 연결): 남의 카카오 세션은 안 보냄', !!rq && rq.sb_token === 'sb-jwt' && !('session' in rq), JSON.stringify(rq));
+  api.length = 0;
+  await idsOf({ nickname: '이메일멤버', kakaoId: 'k-me', profileId: 'e1', linkedKakao: 'k-me', authType: 'email', role: '일반' });
+  rq = api.find(a => a.table === 'profiles');
+  chk('이메일 멤버(연결된 내 카카오 세션): 둘 다 보내되 이메일 신원 우선', !!rq && rq.sb_token === 'sb-jwt' && rq.session === 'old-session' && rq.prefer === 'sb', JSON.stringify(rq));
+  api.length = 0;
+  await idsOf({ nickname: '홍길동', kakaoId: 'k-me', authType: 'kakao', role: '일반' });
+  rq = api.find(a => a.table === 'profiles');
+  chk('카카오 멤버: 종전대로 카카오 세션(+있으면 이메일 세션), 카카오 우선', !!rq && rq.session === 'old-session' && rq.sb_token === 'sb-jwt' && !rq.prefer, JSON.stringify(rq));
+  api.length = 0;
+  await idsOf(null);
+  rq = api.find(a => a.table === 'profiles');
+  chk('로그인 도중(누구인지 아직 모름): 둘 다 보냄 — 서버가 프로필 주인을 고른다', !!rq && rq.session === 'old-session' && rq.sb_token === 'sb-jwt', JSON.stringify(rq));
+  await p.evaluate(() => { window.__sbSession = null; state.user = null; });
+
   chk('pageerror 없음', errs.length === 0, errs.join(' | '));
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
   await br.close();

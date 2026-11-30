@@ -101,7 +101,7 @@
             try {
                 const r = await fetch('/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'pw_reset', email }) });
                 if (r.status === 429) limited = true;
-                else if (r.ok) { const j = await r.json().catch(() => null); if (j && j.ok) return { ok: true }; }
+                else if (r.ok) { const j = await r.json().catch(() => null); if (j && j.ok) return { ok: true, recent: !!j.recent }; }
             } catch (_) {}
             if (limited) return { ok: false, message: '요청이 많습니다. 잠시 후 다시 시도해주세요.' };
             const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/' });
@@ -125,7 +125,9 @@
             try {
                 const out = await _sendPwResetMail(email);
                 if (!out.ok) { showErr(out.message); return; }
-                result.textContent = '재설정 메일을 보냈습니다. 메일함(스팸함 포함)을 확인해주세요. 가입한 이메일이 아니면 메일이 가지 않습니다.';
+                result.textContent = out.recent
+                    ? '조금 전에 이 주소로 메일을 보냈습니다. 메일함(스팸함 포함)을 확인해주세요. 안 왔다면 5분 뒤에 다시 시도해주세요.'
+                    : '재설정 메일을 보냈습니다. 메일함(스팸함 포함)을 확인해주세요. 가입한 이메일이 아니면 메일이 가지 않습니다(카카오로 가입했다면 카카오 로그인을 이용해주세요).';
                 result.style.color = '#00b894';
             } finally { _findPwBusy = false; }
         }
@@ -227,7 +229,15 @@
             // 로그인 폼에서 직접 호출될 때는 target 이 없으므로 항상 그 화면으로 들어간다.
             const target = opts.target || null;
             const { data, error } = await supabaseClient.from('profiles').select('*').eq('id', user.id).single();
-            if (error || !data) { showToast('프로필 정보를 불러올 수 없습니다. 잠시 후 다시 시도해주세요.'); return; }
+            if (error || !data) {
+                // 가입 정보(프로필 행)가 아예 없는 경우와 잠깐의 통신 오류를 구분해 알린다 — 종전엔 둘 다 「잠시 후 다시」라 멤버가 원인을 알 수 없었다(2026-11-30)
+                const missing = !error || error.code === 'PGRST116';
+                console.error('프로필 조회 실패:', error || '(행 없음)');
+                try { if (typeof _gaaReportError === 'function') _gaaReportError('login', 'profile-load: ' + (error ? (error.code || '') + ' ' + (error.message || '') : 'no row')); } catch (_) {}
+                showToast(missing ? '로그인은 됐지만 가입 정보를 찾지 못했습니다. 운영진에게 문의해주세요.' : '프로필 정보를 불러올 수 없습니다. 잠시 후 다시 시도해주세요.', 6000);
+                if (target) _finishBoot(); // 부팅 복원 중이면 화면은 정상적으로 연다
+                return;
+            }
 
             if (data.member_type === 'band') {
                 if (data.status === 'approved') {

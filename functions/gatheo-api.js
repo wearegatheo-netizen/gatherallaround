@@ -361,7 +361,8 @@ export const POLICY = {
             if (a.p) return deny('이미 가입 신청된 계정입니다.');
             const out = {}; for (const k of SIGNUP_COLS) if (k in v) out[k] = v[k];
             out.status = 'pending'; out.role = '일반';
-            if (a.kid) out.kakao_id = a.kid; else delete out.kakao_id;
+            // 카카오 ID 는 카카오 가입(요청 행에 kakao_id 가 있을 때)만 붙인다 — 이메일 가입에 브라우저에 남아 있던 카카오가 딸려 붙지 않게(2026-11-30)
+            if (a.kid && v.kakao_id != null && v.kakao_id !== '') out.kakao_id = a.kid; else delete out.kakao_id; // 값은 항상 내 카카오 ID 로 강제
             if (a.sbUid) out.id = a.sbUid;
             if (!isUuid(out.id)) return deny('잘못된 요청입니다.', 'BAD_REQUEST');
             spec.values = Array.isArray(spec.values) ? [out] : out;
@@ -491,22 +492,42 @@ POLICY.schedules = roleOnly('mgr');
 POLICY.documents = roleOnly('mgr');
 POLICY.notices = roleOnly('lead');
 
+// 신원이 둘(카카오 세션 + 이메일/합주팀 세션)일 때 어느 쪽으로 실행할지.
+// ⚠ 2026-11-30 「이메일 로그인하면 프로필 정보를 불러올 수 없습니다」: 같은 브라우저에 카카오 로그인 흔적(미가입·승인 대기·다른 계정)이 남아 있으면
+//   서버가 그 카카오 신원으로 먼저 조회했고, 「본인 행만」 필터(kakao_id=eq.<카카오>)가 이메일 계정 행을 걸러 0건 → 로그인 불가였다.
+//   ① 요청이 가리키는 프로필(id / kakao_id 필터 · 가입 insert 의 id / kakao_id)의 주인인 신원을 먼저 쓴다.
+//   ② 조회(select)가 비어 있으면 다음 신원으로 다시 본다(둘 다 요청자가 증명한 본인 신원이다).
+function orderActors(actors, table, spec) {
+    if (actors.length < 2 || table !== 'profiles') return actors;
+    const id = eqFilter(spec, 'id'), kk = eqFilter(spec, 'kakao_id');
+    const v = (spec.op === 'insert' || spec.op === 'upsert') && spec.values != null ? (rowsOf(spec.values)[0] || {}) : {};
+    const owns = (a) => (id != null && (a.sbUid === id || (a.p && a.p.id === id)))
+        || (kk != null && !!a.kid && String(a.kid) === String(kk))
+        || (v.id != null && a.sbUid === v.id)
+        || (v.kakao_id != null && !!a.kid && String(a.kid) === String(v.kakao_id));
+    return actors.map((a, i) => [a, i]).sort((x, y) => ((owns(y[0]) ? 1 : 0) - (owns(x[0]) ? 1 : 0)) || (x[1] - y[1])).map(x => x[0]);
+}
+const emptyRead = (out) => !!out && (out.error ? (out.error.code === 'PGRST116' && /\b0 rows\b/.test(String(out.error.details || ''))) : (out.data == null || (Array.isArray(out.data) && !out.data.length)));
+
 async function dbAction(env, actors, body) {
     const table = String(body.table || '');
     const policy = POLICY[table];
     if (!policy) return deny('지원하지 않는 요청입니다.', 'BAD_TABLE');
-    let first = null;
-    for (const actor of actors) {
+    let first = null, emptyOut = null, ordered = null;
+    for (let i = 0; i < actors.length; i++) {
         let spec;
         try { spec = parseCalls(body.calls); } catch (e) { return deny('잘못된 요청입니다. (' + e.message + ')', 'BAD_REQUEST'); }
         if (spec.op === 'select' && table !== 'profiles' && table !== 'performance_bookings') return deny('지원하지 않는 요청입니다.', 'BAD_TABLE');
+        if (!ordered) ordered = orderActors(actors, table, spec);
+        const actor = ordered[i];
         const verdict = await policy(env, actor, spec);
         if (verdict.error) { first = first || verdict; continue; }
         const out = await execSpec(env, table, spec, (verdict.extra || []).filter(Boolean));
         if (!out.error && verdict.post && out.data) out.data = Array.isArray(out.data) ? verdict.post(out.data) : verdict.post([out.data])[0];
+        if (spec.op === 'select' && i < actors.length - 1 && emptyRead(out)) { emptyOut = emptyOut || out; continue; } // 이 신원으로는 안 보임 → 다른 신원으로
         return out;
     }
-    return first;
+    return emptyOut || first;
 }
 
 const SPACE_KEYS = ['door_1f', 'door_b1', 'ops_contact', 'sound_contact']; // js/app-6-band.js BAND_SETTING_KEYS 와 같은 목록

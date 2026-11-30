@@ -182,10 +182,13 @@ export async function handlePwReset(env, body, request) {
     const [byIp, byEmail] = await Promise.all([count(ip, 60), count(emailKey, PW_RESET_PER_EMAIL_MIN)]);
     if (byIp === null || byEmail === null) return [200, { ok: false, skipped: 'no-ratelimit-table' }];
     if (byIp >= PW_RESET_PER_IP_HOUR) return [429, { ok: false, error: 'rate_limited' }];
-    const mark = await fetch(`${SUPABASE_URL}/rest/v1/auth_attempts`, { method: 'POST', headers: { ...sbHeaders, Prefer: 'return=minimal' },
-        body: JSON.stringify([{ scope: 'pw-reset', ip }, { scope: 'pw-reset', ip: emailKey }]) });
-    if (!mark.ok) return [200, { ok: false, skipped: 'no-ratelimit-table' }];
-    if (byEmail >= 1) return [200, { ok: true }]; // 방금 보낸 주소 — 조용히 넘어간다(메일 폭탄 방지)
+    // 기록: 요청(IP)은 지금, 「이 주소로 보냄」(이메일 해시)은 **실제로 발송된 뒤에만** 남긴다.
+    // ⚠ 2026-11-30: 종전엔 둘 다 먼저 남겨서, 첫 발송이 실패(토큰 발급·Resend 오류)한 뒤 5분 안에 다시 누르면
+    //   「방금 보낸 주소」로 보고 메일 없이 ok 를 돌려줬다(화면은 「메일을 보냈습니다」, 실제로는 아무것도 안 감).
+    const mark = (key) => fetch(`${SUPABASE_URL}/rest/v1/auth_attempts`, { method: 'POST', headers: { ...sbHeaders, Prefer: 'return=minimal' },
+        body: JSON.stringify([{ scope: 'pw-reset', ip: key }]) });
+    if (!(await mark(ip)).ok) return [200, { ok: false, skipped: 'no-ratelimit-table' }];
+    if (byEmail >= 1) return [200, { ok: true, recent: true }]; // 방금 보낸 주소 — 다시 보내지 않는다(메일 폭탄 방지). 화면이 「조금 전에 보냈다」고 알린다
 
     // 복구 토큰 발급(메일은 보내지 않는다) — 가입하지 않은 이메일이면 4xx → 같은 ok 응답
     const g = await fetch(`${SUPABASE_URL}/auth/v1/admin/generate_link`, { method: 'POST', headers: sbHeaders, body: JSON.stringify({ type: 'recovery', email }) });
@@ -207,7 +210,11 @@ export async function handlePwReset(env, body, request) {
         headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from: env.RESEND_FROM || 'noreply@gatherallaround.com', to: email, subject, html, text }),
     });
-    if (!sendRes.ok) return [200, { ok: false, error: 'resend', status: sendRes.status }];
+    if (!sendRes.ok) {
+        console.error('pw_reset Resend 실패:', sendRes.status, (await sendRes.text().catch(() => '')).slice(0, 300));
+        return [200, { ok: false, error: 'resend', status: sendRes.status }];
+    }
+    try { await mark(emailKey); } catch (_) {} // 발송 성공 — 이 주소는 5분 동안 다시 보내지 않는다
     return [200, { ok: true }];
 }
 
@@ -244,6 +251,23 @@ export async function onRequest(context) {
                 out['재설정메일_속도제한_표'] = r.ok;
             } catch (e) { out['재설정메일_속도제한_표'] = false; }
             out['재설정메일_발송방식'] = (out.환경변수_RESEND && out['재설정메일_속도제한_표']) ? '우리 메일(Resend)' : 'Supabase 기본 메일(시간당 2통 제한)';
+            // 최근 24시간 — 요청 수(IP 기록)와 실제로 보낸 수(이메일 해시 기록, 2026-11-30부터 발송 성공 때만 남는다). 개인정보 없음.
+            if (out['재설정메일_속도제한_표']) {
+                try {
+                    const since = encodeURIComponent(new Date(Date.now() - 24 * 3600 * 1000).toISOString());
+                    const cnt = async (f) => { const r = await fetch(`${env.SUPABASE_URL}/rest/v1/auth_attempts?select=id&scope=eq.pw-reset&created_at=gte.${since}&${f}&limit=500`,
+                        { headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` } }); return r.ok ? ((await r.json().catch(() => [])) || []).length : null; };
+                    out['재설정메일_최근24시간'] = { 요청: await cnt('ip=not.like.e%3A*'), 발송_기록: await cnt('ip=like.e%3A*') };
+                } catch (e) {}
+            }
+        }
+        // Resend 발신 도메인 상태 — 인증(verified)이 안 된 도메인이면 메일이 나가지 않는다. 발송 전용 키는 목록을 못 읽는다(그 경우 「확인 불가」).
+        if (out.환경변수_RESEND) {
+            try {
+                const r = await fetch('https://api.resend.com/domains', { headers: { Authorization: `Bearer ${env.RESEND_API_KEY}` } });
+                if (r.ok) { const d = await r.json().catch(() => null); out['Resend_도메인'] = ((d && d.data) || []).map(x => `${x.name}: ${x.status}`); }
+                else out['Resend_도메인'] = r.status === 401 || r.status === 403 ? '확인 불가(발송 전용 키)' : `조회 실패(HTTP ${r.status})`;
+            } catch (e) { out['Resend_도메인'] = '조회 실패'; }
         }
         return json(out);
     }
