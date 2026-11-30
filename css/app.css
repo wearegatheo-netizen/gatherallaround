@@ -2356,3 +2356,9 @@
         .sched-cap input::-webkit-outer-spin-button, .sched-cap input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         .gt-cap-note { font-size: 0.8rem; color: #e74c3c; margin: 0 0 10px; line-height: 1.45; }
         .gt-cap-note.info { color: var(--wds-gray-600); }
+
+        /* 공간대관 관리 — 안내 문자 테스트(운영 총괄) */
+        .perf-sms-test { margin: 0 0 12px; padding: 8px 12px; border: 1px dashed var(--wds-gray-300); border-radius: 10px; font-size: 0.82rem; color: var(--wds-gray-700); }
+        .perf-sms-test summary { cursor: pointer; font-weight: 700; min-height: 32px; display: flex; align-items: center; }
+        .perf-sms-test p { margin: 4px 0 8px; line-height: 1.6; }
+        .perf-sms-test-btns { display: flex; flex-wrap: wrap; gap: 6px; }

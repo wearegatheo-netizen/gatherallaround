@@ -28,6 +28,7 @@
 // Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, (월세 문자) SOLAPI_API_KEY, SOLAPI_API_SECRET, SMS_SENDER
 // 사전 준비(1회, Supabase SQL Editor): supabase/migrations/20260831_reminder.sql, 20260915_band_cycles.sql
 import '../shared/rules.js';
+import { perfGuideSweep } from '../shared/perf-sms.js';
 const RULES = globalThis.GAA_RULES;
 
 function corsFor(origin) {
@@ -371,7 +372,10 @@ export async function onRequest(context) {
                 purged = Array.isArray(deleted) ? deleted.length : 0;
             }
         }
-        return json({ ok: true, scope, checked: scope === 'band' ? 0 : bookings.length, sent, purged, expired,
+        // 공간 대관 「공간 사용 안내」 문자(이용 2일 전~) + 퇴실 10분 전 문자 예약·정리 — scope 와 무관하게 크론이 올 때마다(건당 1회 선점)
+        let perfGuide = null;
+        try { perfGuide = await perfGuideSweep(env); } catch (e) { perfGuide = { error: String(e && e.message || e) }; }
+        return json({ ok: true, scope, checked: scope === 'band' ? 0 : bookings.length, sent, purged, expired, perf_guide: perfGuide,
             band_checked: bandTargets.length, band_sent: bandSent,
             ...(!smsOn ? { band: 'sms-disabled' } : (bandActive && !bandWindowOpen ? { band: 'before-window', band_window_from: `${BAND_SMS_EARLIEST_HOUR}:00 KST` } : {})) });
     } catch (e) {

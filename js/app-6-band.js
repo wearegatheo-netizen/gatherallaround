@@ -77,7 +77,7 @@
             const sub = (t) => `<p class="band-guide-sub">${t}</p>`;
             return [
                 { icon: '📍', title: '기본 정보', open: true, body: ul(
-                    '주소: <strong>서울시 서대문구 연세로5나길 33 지하 1층</strong>',
+                    `주소: <strong>${GAA_RULES.SPACE_ADDRESS}</strong>`,
                     `출입 방법: <span id="${idp}Door">불러오는 중…</span>`,
                     'Wi-Fi: 거울 쪽 선반 2번째 칸의 공유기에서 확인해주세요.') + (extra || '') },
                 { icon: '💬', title: '이용 시 주의사항', body: ul(
@@ -170,7 +170,7 @@
                     '쉬었다가 다시 시작할 때는 운영팀에 알려주세요. 이전 기록을 확인해 이어드립니다.'))}`;
         }
         const BAND_BANK_LINE_UI = GAA_RULES.BANK_LINE; // /shared/rules.js — 문자(send-sms·send-reminders)와 같은 값
-        const BAND_MANUAL_URL = 'https://docs.google.com/document/d/1y79SVg026zSWhmUWEGpyNVcs1v3UcTRG1YWh3tQQxZ4/edit?usp=sharing';
+        const BAND_MANUAL_URL = GAA_RULES.MANUAL_URL; // 대관 안내 문자와 같은 문서(shared/rules.js)
         // ── 운영 안내의 「로그인한 팀에게만 보일 값」(2026-11-24) — 표 band_settings(key, value) ──
         //   door_1f·door_b1(출입 번호) · ops_contact·sound_contact(담당자 연락처). 공개 저장소·공개 JS 에 적지 않으려고 DB 에 둔다:
         //   RLS 로 승인된 합주팀 계정만 읽고(band_is_approved), 운영 계정(band_is_admin)만 쓴다. 표가 없으면 「운영팀이 따로 안내」.

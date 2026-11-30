@@ -935,6 +935,7 @@
             else data = srv.cancelled ? [{ id }] : [];
             if (error) { showToast('취소 중 오류가 발생했습니다: ' + error.message); return; }
             if (!data || !data.length) { showToast('이미 처리된 예약입니다. 다시 조회해주세요.'); lookupPerfBooking(); return; }
+            if (srv.down) _perfGuideSms(id, 'perf_sync'); // 서버 경유 취소는 서버가 직접 정리
             sendAdminPush('🚫 공간 대관 고객 취소', `${b.name || ''} · ${b.date} ${b.start_time}~${TIMES[TIMES.indexOf(b.end_time) + 1] || '23:00'}${b.status === 'approved' ? ' (확정 건)' : ''}`).catch(() => {});
             showToast('예약이 취소되었습니다.');
             lookupPerfBooking(); // 폼에 남아 있는 입력값으로 재조회 → 카드 갱신
@@ -961,6 +962,13 @@
             const others = items.filter(b => !(b.status === 'pending' && !_pbExpired(b)));
             let html = await _cmReqSectionHTML(); // 커뮤니티 모임의 게더링 차단 시간 사용 요청 — 수락/거절
             html += `<div class="admin-section-title">🎭 공간 대관 신청 (${items.length}건)</div>`;
+            if (isSuper()) html += `<details class="perf-sms-test" id="perfSmsTest"><summary>📨 안내 문자 테스트 (내 번호로)</summary>
+                <p>승인된 예약에는 이용 2일 전 「공간 사용 안내」(출입 번호 포함)와 종료 10분 전 「퇴실 안내」 문자가 자동으로 나갑니다. 출입 번호는 운영안내 › 공간 이용 안내에 저장한 값을 씁니다.</p>
+                <div class="perf-sms-test-btns">
+                    <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="perfSmsTest(this,'guide')">공간 사용 안내</button>
+                    <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="perfSmsTest(this,'checkout')">퇴실 안내</button>
+                    <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="perfSmsTest(this,'schedule')">예약 발송·취소 확인</button>
+                </div></details>`;
             if (!items.length) { html += '<p style="text-align:center;padding:20px;color:var(--wds-gray-500)">신청 내역이 없습니다.</p>'; container.innerHTML = html; return; }
             // 카드 내 액션 버튼 공통 스타일 — 크기·모양 통일 (기능별 색만 다르게)
             const _pbtn = _gaaBtn; // 색 인자 → gaa-btn 변형 (아래 _gaaBtn 참고)
@@ -1117,6 +1125,29 @@
                     else if (!j.skipped) showToast('승인은 됐지만 안내 문자 발송에 실패했습니다.', 5000);
                 }).catch(() => {});
         }
+        // 공간 사용 안내(이용 2일 전~) 문자 + 퇴실 10분 전 문자 예약(2026-11-30, /send-sms → shared/perf-sms.js) — 서버가 예약 상태를 다시 확인한다.
+        //   guide: 승인 직후(이용일이 2일 넘게 남았으면 서버가 too-early 로 넘기고 매일 도는 실행이 그때 보낸다)
+        //   perf_sync: 거절·취소·시간 수정 뒤 걸어 둔 퇴실 문자를 상태에 맞춤(drop = 삭제 직전에 예약 취소)
+        function _perfGuideSms(id, kind, opts) {
+            return fetch('/send-sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ booking_id: id, kind: kind || 'guide', ...(opts || {}) }) })
+                .then(r => r.json().catch(() => ({})))
+                .then(j => {
+                    if (kind && kind !== 'guide') return j;
+                    if (j.ok) showToast('공간 사용 안내 문자를 보냈습니다' + (j.sync && j.sync.at ? ' · 퇴실 10분 전 문자도 예약했어요.' : '.'), 5000);
+                    else if (j.skipped === 'no-door' || j.skipped === 'no-column') showToast(j.message || '공간 사용 안내 문자를 보내지 못했습니다.', 7000);
+                    else if (j.error) showToast('공간 사용 안내 문자 발송에 실패했습니다.', 5000);
+                    return j;
+                }).catch(() => ({}));
+        }
+        async function perfSmsTest(btn, kind) {
+            if (btn) btn.disabled = true;
+            try {
+                const j = await _gwAction('perf_sms_test', { kind });
+                if (j.down) showToast('서버 함수에 연결할 수 없습니다.');
+                else if (kind === 'schedule') showToast((j.ok ? '✅ ' : '⚠️ ') + (j.message || '확인 실패') + (j.ok ? '' : ` (${j.step || ''} ${j.status || ''})`), 7000);
+                else showToast(j.ok ? '내 번호로 테스트 문자를 보냈습니다.' + (j.door ? '' : ' (출입 번호가 아직 설정되지 않았어요)') : (j.message || '발송 실패') + (j.status ? ` (${j.status})` : ''), 6000);
+            } finally { if (btn) btn.disabled = false; }
+        }
         async function approvePerfBooking(id) {
             const b = (state.perfAdminItems || []).find(x => x.id === id);
             const msg = !b ? '승인하시겠습니까?'
@@ -1143,6 +1174,7 @@
             const { error } = await supabaseClient.from('performance_bookings').update({ status: 'approved' }).eq('id', id);
             if (error) { showToast('오류: ' + error.message); return; }
             _perfSendApprovedSms(id);
+            setTimeout(() => _perfGuideSms(id), 2500); // 승인 문자 토스트 뒤에
             await fetchReservations();
             state.adminTab = 'perfbooking'; renderGatheOAdmin();
         }
@@ -1151,6 +1183,7 @@
             if (!confirm('거절하시겠습니까?')) return;
             const { error } = await supabaseClient.from('performance_bookings').update({ status: 'rejected' }).eq('id', id);
             if (error) { showToast('오류: ' + error.message); return; }
+            _perfGuideSms(id, 'perf_sync');
             await fetchReservations();
             state.adminTab = 'perfbooking'; renderGatheOAdmin();
         }
@@ -1231,6 +1264,7 @@
             const { error } = await supabaseClient.from('performance_bookings').update(payload).eq('id', id);
             if (error) { showToast('저장 실패: ' + error.message); return; }
             showToast('대관 정보가 수정되었습니다.');
+            _perfGuideSms(id, 'perf_sync'); // 시간이 바뀌었으면 퇴실 문자 예약을 새 시각으로
             await fetchReservations();   // GatheO 달력의 가상 행도 갱신
             renderGatheOAdmin();
         }
@@ -1239,12 +1273,14 @@
             if (!confirm('예약을 취소하시겠습니까?')) return;
             const { error } = await supabaseClient.from('performance_bookings').update({ status: 'rejected' }).eq('id', id);
             if (error) { showToast('취소 오류: ' + error.message); return; }
+            _perfGuideSms(id, 'perf_sync');
             await fetchReservations();
             if (state.adminTab === 'perfbooking') renderGatheOAdmin();
         }
 
         async function deletePerfBooking(id) {
             if (!confirm('이 신청 내역을 영구적으로 삭제하시겠습니까?')) return;
+            await _perfGuideSms(id, 'perf_sync', { drop: true }); // 지우기 전에 걸어 둔 퇴실 문자 예약부터 취소
             const { error } = await supabaseClient.from('performance_bookings').delete().eq('id', id);
             if (error) { showToast('삭제 오류: ' + error.message); return; }
             await fetchReservations();

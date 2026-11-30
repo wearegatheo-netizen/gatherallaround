@@ -10,6 +10,9 @@
     const PERF_EXPIRE_MS = 4 * 60 * 60 * 1000; // 공간 대관 입금 대기 자동취소
     const BANK_NAME = '토스뱅크', BANK_ACCOUNT = '1000-2274-7678', BANK_HOLDER = '최경수';
     const BANK_LINE = `${BANK_NAME} ${BANK_ACCOUNT} ${BANK_HOLDER}`;
+    // 공간 주소·음향 매뉴얼 문서 — 화면(운영 안내)과 대관 안내 문자(shared/perf-sms.js)가 같이 쓴다
+    const SPACE_ADDRESS = '서울시 서대문구 연세로5나길 33 지하 1층';
+    const MANUAL_URL = 'https://docs.google.com/document/d/1y79SVg026zSWhmUWEGpyNVcs1v3UcTRG1YWh3tQQxZ4/edit?usp=sharing';
 
     // ── 고정 합주팀 회차: 시작일_n = start + 28n(+연장), 종료일_n = 시작일_{n+1} − 7, 입금일_n = 시작일_n − 14(n≥1) ──
     const BAND_CYCLE_DAYS = 28;
@@ -47,7 +50,7 @@
     const bandExtDates = (skips, today) => (skips || []).filter(s => bandSkipResolution(s, today) === 'extend').map(s => s.skip_date).sort();
 
     root.GAA_RULES = Object.freeze({
-        TIMES, PERF_EXPIRE_MS, BANK_NAME, BANK_ACCOUNT, BANK_HOLDER, BANK_LINE,
+        TIMES, PERF_EXPIRE_MS, BANK_NAME, BANK_ACCOUNT, BANK_HOLDER, BANK_LINE, SPACE_ADDRESS, MANUAL_URL,
         BAND_CYCLE_DAYS, BAND_DUE_OFFSET, BAND_SKIP_DEADLINE_DAYS,
         addDays, bandExtOffset, bandCycleStart, bandCycleEnd, bandCycleDue, bandNextCycle, bandInferCycle, bandSkipResolution, bandExtDates,
     });

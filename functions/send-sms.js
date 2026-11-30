@@ -13,6 +13,7 @@
 // 사전 준비(1회, Supabase SQL Editor):
 //   alter table performance_bookings add column if not exists sms_sent_at timestamptz;
 import '../shared/rules.js';
+import { perfGuideRun, perfCheckoutSync, loadPerfBooking } from '../shared/perf-sms.js';
 const RULES = globalThis.GAA_RULES;
 
 function corsFor(origin) {
@@ -395,6 +396,13 @@ export async function onRequest(context) {
                     const ar = await fetch(`${env.SUPABASE_URL}/rest/v1/performance_bookings?select=approved_sms_sent_at&limit=1`, { headers: sbHeaders });
                     out.대관_승인문자_컬럼 = ar.ok ? true : `없음 — supabase/migrations/20261116_perf_approved_sms.sql 실행 필요 (${ar.status})`;
                 } catch (e) { out.대관_승인문자_컬럼 = '확인 실패: ' + String(e && e.message || e); }
+                try { // 대관 공간 사용 안내·퇴실 안내 문자(2026-11-30) — 컬럼·출입 번호 설정 여부·대기 중인 예약 문자 수(값은 내보내지 않는다)
+                    const gr = await fetch(`${env.SUPABASE_URL}/rest/v1/performance_bookings?select=id,checkout_sms_at&guide_sms_sent_at=not.is.null&checkout_sms_group_id=not.is.null&checkout_sms_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=50`, { headers: sbHeaders });
+                    out.대관_안내문자_컬럼 = gr.ok ? true : `없음 — supabase/migrations/20261130_perf_guide_sms.sql 실행 필요 (${gr.status})`;
+                    if (gr.ok) out.대관_퇴실문자_예약_대기 = ((await gr.json().catch(() => [])) || []).length;
+                    const dr = await fetch(`${env.SUPABASE_URL}/rest/v1/band_settings?select=key&key=in.(door_1f,door_b1)&value=neq.`, { headers: sbHeaders });
+                    out.대관_안내문자_출입번호 = dr.ok ? (((await dr.json().catch(() => [])) || []).length ? '설정됨' : '미설정 — 운영안내 › 공간 이용 안내에서 저장') : `표 없음 (${dr.status})`;
+                } catch (e) { out.대관_안내문자_컬럼 = '확인 실패: ' + String(e && e.message || e); }
                 // 고정팀 문자(2026-11-07): 발송 기록 표·캐비넷 컬럼 유무 — 없으면 어떤 마이그레이션을 돌려야 하는지 바로 보인다
                 try {
                     const logRes = await fetch(`${env.SUPABASE_URL}/rest/v1/band_sms_log?select=kind,sent_at,to_phone&order=sent_at.desc&limit=5`, { headers: sbHeaders });
@@ -438,6 +446,15 @@ export async function onRequest(context) {
             return json({ error: 'invalid booking_id' }, 400);
         }
         if (body.kind === 'approved') return await handlePerfApproved(booking_id, env, json);
+        // 공간 사용 안내(이용 2일 전~) + 퇴실 10분 전 문자 예약 — 공개 호출이지만 서버가 예약 상태를 대조한다(shared/perf-sms.js)
+        //   guide: 승인됐고 이용일이 2일 안이면 안내 문자 1회 + 퇴실 문자 예약 / perf_sync: 취소·거절·수정 뒤 예약 문자를 상태에 맞춤(drop = 삭제 직전)
+        if (body.kind === 'guide' || body.kind === 'perf_sync') {
+            if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: 'missing SUPABASE env vars' }, 500);
+            const bk = await loadPerfBooking(env, booking_id);
+            if (!bk) return json({ ok: false, skipped: 'not-found' });
+            if (body.kind === 'guide') return json(await perfGuideRun(env, bk));
+            return json({ ok: true, sync: await perfCheckoutSync(env, bk, { drop: body.drop === true }) });
+        }
 
         const SUPABASE_URL = env.SUPABASE_URL;
         const SERVICE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;

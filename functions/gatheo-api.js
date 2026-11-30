@@ -25,6 +25,7 @@
 //   (화면의 기존 오류 처리 — error.message / error.code — 가 그대로 동작하도록)
 // Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 import '../shared/rules.js';
+import { perfCheckoutSync, loadPerfBooking, loadSpaceSettings, buildGuideText, buildCheckoutText, GUIDE_SUBJECT, CHECKOUT_SUBJECT, solapiSendNow, solapiSchedule, solapiUnschedule, smsOn as perfSmsOn, kstIso } from '../shared/perf-sms.js';
 
 const ADMIN_KAKAO_ID = '4883868250'; // index.html ADMIN_ID 와 동일
 export const TIMES = globalThis.GAA_RULES.TIMES;
@@ -604,6 +605,7 @@ export async function handle(env, body, meta = {}) {
             method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'cancelled' }) });
         if (!u.ok) return [500, { ok: false, error: 'db', message: '취소 중 오류가 발생했습니다.' }];
         const done = (await u.json().catch(() => [])) || [];
+        if (done.length) try { await perfCheckoutSync(env, await loadPerfBooking(env, b.id)); } catch (_) {} // 걸어 둔 퇴실 문자 예약 취소
         return [200, { ok: true, cancelled: done.length > 0 }];
     }
 
@@ -783,6 +785,32 @@ export async function handle(env, body, meta = {}) {
         }
         const out = await r.json().catch(() => null) || {};
         return [200, { ok: true, merged: true, keep_id: pa.id, kakao_linked: !!out.kakao_linked, moved: out.moved || {} }];
+    }
+
+    // ── 공간 대관 안내 문자 테스트(운영 총괄, 본인 번호로만) — guide/checkout: 예시 예약 문구를 지금 발송, schedule: 30일 뒤로 예약했다가 바로 취소 ──
+    if (action === 'perf_sms_test') {
+        const me = actors.find(x => x.sup);
+        if (!me) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: NEED_ROLE }];
+        if (!perfSmsOn(env)) return [200, { ok: false, error: 'sms-disabled', message: '문자 발송 설정(솔라피 키)이 없습니다.' }];
+        const to = digits(me.p && me.p.phone);
+        if (!/^01[016789][0-9]{7,8}$/.test(to)) return [400, { ok: false, error: 'bad-phone', message: '내 프로필에 휴대폰 번호를 먼저 등록해주세요.' }];
+        const kind = String(body.kind || '');
+        const s = (await loadSpaceSettings(env)) || {};
+        const d = new Date(Date.now() + 9 * 3600e3 + 2 * 86400e3).toISOString().slice(0, 10);
+        const sample = { name: (me.p && me.p.name) || '홍길동', date: d, start_time: '14:00', end_time: '17:00', headcount: 12, booking_code: 'ABC234' };
+        if (kind === 'guide' || kind === 'checkout') {
+            const text = '[테스트] ' + (kind === 'guide' ? buildGuideText(sample, s) : buildCheckoutText(sample, s));
+            const r = await solapiSendNow(env, to, text, kind === 'guide' ? GUIDE_SUBJECT : CHECKOUT_SUBJECT);
+            return [200, r.ok ? { ok: true, door: !!(s.door_1f || s.door_b1) } : { ok: false, error: 'solapi', message: '문자 발송에 실패했습니다.', status: r.status, detail: r.detail }];
+        }
+        if (kind === 'schedule') {
+            const at = Date.now() + 30 * 86400e3;
+            const sch = await solapiSchedule(env, to, '[테스트] ' + buildCheckoutText(sample, s), CHECKOUT_SUBJECT, at);
+            if (!sch.ok) return [200, { ok: false, step: 'schedule', message: '예약 발송 접수에 실패했습니다.', status: sch.status, detail: sch.detail }];
+            const un = await solapiUnschedule(env, sch.groupId);
+            return [200, { ok: un.ok, step: un.ok ? 'done' : 'cancel', scheduled_for: kstIso(at), message: un.ok ? '예약 발송 접수와 취소가 모두 정상입니다.' : '예약은 접수됐지만 취소에 실패했습니다. 솔라피 콘솔에서 예약 문자를 직접 취소해주세요.', status: un.status, detail: un.detail }];
+        }
+        return [400, { ok: false, error: 'bad_request' }];
     }
 
     // ── 공간 이용 안내의 「로그인한 사람에게만 보일 값」(출입 번호·담당자 연락처, 표 band_settings — 합주팀 운영 안내와 같은 값) ──

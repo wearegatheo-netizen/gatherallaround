@@ -529,5 +529,28 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     ok('합주팀은 게더링 관리자 아님', !makeActor({ sb: { id: 'x', email: '' }, profile: { status: 'approved', member_type: 'band', role: '운영 총괄' } }).mgr);
     ok('승인 전 운영 계정 표식은 무효', !makeActor({ sb: { id: 'x', email: '' }, profile: { status: 'pending', member_type: 'band', instruments: 'wearegatheo' } }).bandAdmin);
 }
+// ── 4i. 공간 대관 안내 문자 테스트(운영 총괄, 본인 번호) ──
+{
+    const real = globalThis.fetch; let sol = [];
+    globalThis.fetch = async (url, opts = {}) => {
+        const u = String(url);
+        if (u.startsWith('https://api.solapi.com/')) { sol.push({ method: opts.method || 'GET', path: u.replace('https://api.solapi.com', ''), body: opts.body ? JSON.parse(opts.body) : null });
+            return json(u.includes('send-many') ? { groupInfo: { groupId: 'GTEST1' }, failedMessageList: [] } : {}); }
+        return real(url, opts);
+    };
+    const senv = { ...env, SOLAPI_API_KEY: 'k', SOLAPI_API_SECRET: 's', SMS_SENDER: '0212345678' };
+    const sup = { session: await sess('k-sup') }, lead = { session: await sess('k-lead') };
+    const keepPhone = P.sup.phone; P.sup.phone = '010-2222-3333';
+    canned = { 'band_settings?select=key,value': [{ key: 'door_1f', value: '1111*' }] };
+    let st, b;
+    [st, b] = await handle(senv, { action: 'perf_sms_test', kind: 'guide', ...lead }); ok('대관 문자 테스트: 총괄은 403', st === 403 && !sol.length);
+    [st, b] = await handle(env, { action: 'perf_sms_test', kind: 'guide', ...sup }); ok('대관 문자 테스트: 솔라피 키 없으면 꺼짐', b.error === 'sms-disabled' && !sol.length);
+    [st, b] = await handle(senv, { action: 'perf_sms_test', kind: 'guide', ...sup });
+    ok('대관 문자 테스트: 안내 문구를 내 번호로([테스트] · 출입 번호 포함)', b.ok && b.door === true && sol.length === 1 && sol[0].body.message.to === '01022223333' && /^\[테스트\] /.test(sol[0].body.message.text) && /1111\*/.test(sol[0].body.message.text), b);
+    sol = [];
+    [st, b] = await handle(senv, { action: 'perf_sms_test', kind: 'schedule', ...sup });
+    ok('대관 문자 테스트: 예약 접수 → 바로 취소', b.ok && b.step === 'done' && sol.length === 2 && !!sol[0].body.scheduledDate && sol[1].method === 'DELETE' && sol[1].path === '/messages/v4/groups/GTEST1/schedule', [b, sol.map(x => x.path)]);
+    P.sup.phone = keepPhone; canned = {}; globalThis.fetch = real;
+}
 console.log(`${pass + fail}개 중 ${pass} 통과`);
 process.exit(fail ? 1 : 0);
