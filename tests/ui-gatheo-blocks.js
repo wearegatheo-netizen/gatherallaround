@@ -292,11 +292,11 @@ const FAKE_SB = `
   await p.evaluate(() => { const i = document.getElementById('boardTitleInput'); i.value = '제목'; i.dispatchEvent(new Event('input')); });
   chk('게시판: 입력하면 빨간 테두리 해제', await p.evaluate(() => !document.getElementById('boardTitleInput').classList.contains('gt-field-err')));
   await p.evaluate(() => { setGatheOTab('admin'); state.adminTab = 'members'; renderGatheOAdmin(); }); await p.waitForTimeout(900);
-  const roles390 = await p.evaluate(() => ({ cards: document.querySelectorAll('.role-card').length, cardsVisible: getComputedStyle(document.querySelector('.role-cards')).display !== 'none', tableVisible: getComputedStyle(document.querySelector('.role-table-wrap')).display !== 'none', first: document.querySelector('.role-card')?.textContent.replace(/\s+/g, ' ').trim().slice(0, 60), overflow: document.documentElement.scrollWidth > window.innerWidth + 1 }));
+  const roles390 = await p.evaluate(() => ({ cards: document.querySelectorAll('.role-card').length, push: document.querySelectorAll('#pushRoleGuide .role-card').length, pushTxt: document.querySelector('#pushRoleGuide')?.textContent.replace(/\s+/g, ' ') || '', cardsVisible: getComputedStyle(document.querySelector('.role-cards')).display !== 'none', tableVisible: getComputedStyle(document.querySelector('.role-table-wrap')).display !== 'none', first: document.querySelector('.role-card')?.textContent.replace(/\s+/g, ' ').trim().slice(0, 60), overflow: document.documentElement.scrollWidth > window.innerWidth + 1 }));
   await p.setViewportSize({ width: 820, height: 1000 }); await p.waitForTimeout(200);
   const roles820 = await p.evaluate(() => ({ cardsVisible: getComputedStyle(document.querySelector('.role-cards')).display !== 'none', tableVisible: getComputedStyle(document.querySelector('.role-table-wrap')).display !== 'none' }));
   await p.setViewportSize({ width: 420, height: 950 });
-  chk('권한표: 폰(390px)은 기능별 카드 15장(표 숨김) · 820px 은 표(카드 숨김)', roles390.cards === 15 && roles390.cardsVisible && !roles390.tableVisible && !roles390.overflow && !roles820.cardsVisible && roles820.tableVisible && /합주실 예약 신청.*운영 총괄/.test(roles390.first), JSON.stringify({ roles390, roles820 }));
+  chk('권한표: 폰(390px)은 기능별 카드 15장 + 푸시 알림 10장(표 숨김) · 820px 은 표(카드 숨김)', roles390.cards === 25 && roles390.push === 10 && /커뮤니티 모임 등록 · 시간 사용 요청운영 총괄✅총괄—세션장—일반—/.test(roles390.pushTxt) && /새 공지운영 총괄✅총괄✅세션장✅일반✅/.test(roles390.pushTxt) && roles390.cardsVisible && !roles390.tableVisible && !roles390.overflow && !roles820.cardsVisible && roles820.tableVisible && /합주실 예약 신청.*운영 총괄/.test(roles390.first), JSON.stringify({ roles390, roles820 }));
 
   chk('pageerror 없음', errs.length === 0, errs.join(' | ').slice(0, 200));
   await br.close();

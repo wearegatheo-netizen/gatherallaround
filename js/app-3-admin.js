@@ -712,24 +712,31 @@
                             ['예약 불가 시간 설정 · BGM',       '✅', '—', '—', '—'],
                         ];
             const ROLE_HEADS = [['운영 총괄', '#e04000'], ['총괄', '#3366FF'], ['세션장', '#00b894'], ['일반', '#999']];
+            // 푸시 알림을 켰을 때 역할별로 받는 것(2026-11-30) — 수신 대상의 근거:
+            // 멤버 알림 = /gatheo-api member_push, 운영진 알림 = /notify-admins(기본 운영 총괄·총괄·세션장, roles 로 좁힘), 크론 = /send-reminders
+            const PUSH_MATRIX = [
+                            ['내 예약 승인 · 거절 결과',                 '✅', '✅', '✅', '✅'],
+                            ['새 공지',                                  '✅', '✅', '✅', '✅'],
+                            ['새 합주 일정 등록',                        '✅', '✅', '✅', '✅'],
+                            ['멤버 예약 신청 · 확정',                    '✅', '✅', '✅', '—'],
+                            ['새 가입 신청',                             '✅', '✅', '✅', '—'],
+                            ['공간 대관 신청 · 고객 취소',               '✅', '✅', '✅', '—'],
+                            ['고정 합주팀 가입 신청 · 대체 합주 요청',   '✅', '✅', '✅', '—'],
+                            ['커뮤니티 모임 등록 · 시간 사용 요청',      '✅', '—', '—', '—'],
+                            ['공간 대관 이용 2일 전 알림',               '✅', '—', '—', '—'],
+                            ['고정팀 이용료 안내 문자 발송 알림',        '✅', '—', '—', '—'],
+                        ];
             // 폰(≤640px)에선 가로 600px 표 대신 기능별 카드(2026-11-09 QA) — CSS 가 폭에 따라 하나만 보인다
-            const roleCards = ROLE_MATRIX.map(row => `<div class="role-card"><div class="role-card-title">${row[0]}</div><div class="role-card-grid">${ROLE_HEADS.map(([h, c], k) => `<div><span style="color:${c}">${h}</span><b class="${row[k + 1] === '—' ? 'no' : ''}">${row[k + 1]}</b></div>`).join('')}</div></div>`).join('');
-            roleSection.innerHTML = `
-                <div class="admin-section-title">🔐 권한 안내</div>
-                <div class="role-cards">${roleCards}</div>
-                <div class="role-table-wrap" style="overflow-x:auto">
-                <table style="width:100%;border-collapse:collapse;font-size:0.82rem;min-width:600px">
+            const _roleCardsHTML = (rows) => rows.map(row => `<div class="role-card"><div class="role-card-title">${row[0]}</div><div class="role-card-grid">${ROLE_HEADS.map(([h, c], k) => `<div><span style="color:${c}">${h}</span><b class="${row[k + 1] === '—' ? 'no' : ''}">${row[k + 1]}</b></div>`).join('')}</div></div>`).join('');
+            const _roleTableHTML = (rows, head) => `<table style="width:100%;border-collapse:collapse;font-size:0.82rem;min-width:600px">
                     <thead>
                         <tr style="background:var(--wds-gray-100)">
-                            <th style="padding:10px 8px;text-align:left;border-bottom:2px solid var(--wds-gray-300);white-space:nowrap">기능 / 권한</th>
-                            <th style="padding:10px 8px;text-align:center;border-bottom:2px solid var(--wds-gray-300);color:#e04000;white-space:nowrap">운영 총괄</th>
-                            <th style="padding:10px 8px;text-align:center;border-bottom:2px solid var(--wds-gray-300);color:#3366FF;white-space:nowrap">총괄</th>
-                            <th style="padding:10px 8px;text-align:center;border-bottom:2px solid var(--wds-gray-300);color:#00b894;white-space:nowrap">세션장</th>
-                            <th style="padding:10px 8px;text-align:center;border-bottom:2px solid var(--wds-gray-300);color:#999;white-space:nowrap">일반</th>
+                            <th style="padding:10px 8px;text-align:left;border-bottom:2px solid var(--wds-gray-300);white-space:nowrap">${head}</th>
+                            ${ROLE_HEADS.map(([h, c]) => `<th style="padding:10px 8px;text-align:center;border-bottom:2px solid var(--wds-gray-300);color:${c};white-space:nowrap">${h}</th>`).join('')}
                         </tr>
                     </thead>
                     <tbody>
-                        ${ROLE_MATRIX.map((row, i) => `
+                        ${rows.map((row, i) => `
                             <tr style="${i % 2 === 0 ? 'background:white' : 'background:var(--wds-gray-100)'}">
                                 <td style="padding:8px;border-bottom:1px solid var(--wds-gray-200)">${row[0]}</td>
                                 <td style="padding:8px;text-align:center;border-bottom:1px solid var(--wds-gray-200);font-weight:600;color:#e04000">${row[1]}</td>
@@ -738,7 +745,26 @@
                                 <td style="padding:8px;text-align:center;border-bottom:1px solid var(--wds-gray-200);font-weight:600;color:var(--wds-gray-600)">${row[4]}</td>
                             </tr>`).join('')}
                     </tbody>
-                </table>
+                </table>`;
+            const roleCards = _roleCardsHTML(ROLE_MATRIX);
+            roleSection.innerHTML = `
+                <div class="admin-section-title">🔐 권한 안내</div>
+                <div class="role-cards">${roleCards}</div>
+                <div class="role-table-wrap" style="overflow-x:auto">
+                ${_roleTableHTML(ROLE_MATRIX, '기능 / 권한')}
+                </div>
+                <div id="pushRoleGuide" style="margin-top:18px">
+                    <div style="font-size:0.92rem;font-weight:700;color:var(--wds-black);margin-bottom:4px">🔔 푸시 알림을 켜면 받는 것</div>
+                    <div style="font-size:0.8rem;color:var(--wds-gray-600);line-height:1.6;margin-bottom:8px">마이 › 푸시 알림을 켠 기기로만 갑니다. 기기·브라우저마다 따로 켜야 해요.</div>
+                    <div class="role-cards">${_roleCardsHTML(PUSH_MATRIX)}</div>
+                    <div class="role-table-wrap" style="overflow-x:auto">
+                    ${_roleTableHTML(PUSH_MATRIX, '알림 종류')}
+                    </div>
+                    <div style="font-size:0.78rem;color:var(--wds-gray-600);line-height:1.7;margin-top:8px">
+                        · 예약 결과는 예약한 본인에게만, 새 공지·새 합주 일정은 올린 본인을 빼고 푸시를 켠 모든 승인 멤버에게 갑니다.<br>
+                        · 합주 일정은 그 날짜에 처음 올릴 때만 가고, 수정 저장 때는 가지 않습니다.<br>
+                        · 가입 승인 알림은 없습니다.
+                    </div>
                 </div>
                 <div style="margin-top:12px;padding:12px 14px;background:var(--wds-primary-light);border-radius:var(--wds-radius-s);font-size:0.8rem;color:var(--wds-gray-700);line-height:1.8">
                     <div style="font-weight:700;margin-bottom:6px">📋 역할 설명</div>
