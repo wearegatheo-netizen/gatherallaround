@@ -47,8 +47,10 @@
                 if (_bandSlotsUnavailable || !ctx || !ctx.defs || !ctx.defs.length) { box.hidden = true; return; }
                 const rows = ctx.defs.map(def => ({ def, st: bandDefStatus(def, ctx) }));
                 const rank = { ok: 0, skip: 1, later: 2 };
+                // 같은 상태 안에서는 야간 타임을 먼저(2026-12-01 요청 — 문의가 야간에 몰린다), 그다음 요일·시작 시각
+                const night = (d) => ((d.label || _bandLabelOf(d.start_time)) === '야간' ? 0 : 1);
                 const top = rows.filter(r => r.st.kind in rank)
-                    .sort((a, b) => rank[a.st.kind] - rank[b.st.kind] || a.def.day_of_week - b.def.day_of_week || String(a.def.start_time).localeCompare(String(b.def.start_time)))
+                    .sort((a, b) => rank[a.st.kind] - rank[b.st.kind] || night(a.def) - night(b.def) || a.def.day_of_week - b.def.day_of_week || String(a.def.start_time).localeCompare(String(b.def.start_time)))
                     .slice(0, 3);
                 const cnt = (k) => rows.filter(r => r.st.kind === k).length;
                 const sub = document.getElementById('bandLandingPreviewSub');
