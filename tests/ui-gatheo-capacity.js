@@ -166,8 +166,8 @@ const FAKE_SB = `
   await p.evaluate((d) => schedEditorInit(d), DATE);
   await p.waitForTimeout(300);
   if (process.env.SHOT_DIR) { await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: process.env.SHOT_DIR + '/cap-editor.png' }); }
-  chk('편집기: 시간마다 정원 칸(4 / 비어 있음 / 비어 있음) + 팀 칸(비어 있음 / 비어 있음 / 1)', await p.evaluate(() => { const v = [...document.querySelectorAll('#schedEditor .sched-cap:not(.team) input')].map(i => i.value), t = [...document.querySelectorAll('#schedEditor .sched-cap.team input')].map(i => i.value); return v.join('|') === '4||' && t.join('|') === '||1'; }));
-  await p.evaluate(() => { const i = document.querySelectorAll('#schedEditor .sched-cap:not(.team) input'); i[0].value = ''; i[0].dispatchEvent(new Event('input')); i[1].value = '6'; i[1].dispatchEvent(new Event('input'));
+  chk('편집기: 시간마다 정원 칸(4 / 비어 있음 / 비어 있음) + 팀 칸(비어 있음 / 비어 있음 / 1)', await p.evaluate(() => { const v = [...document.querySelectorAll('#schedEditor .sched-cap:not(.team):not(.guest) input')].map(i => i.value), t = [...document.querySelectorAll('#schedEditor .sched-cap.team input')].map(i => i.value); return v.join('|') === '4||' && t.join('|') === '||1'; }));
+  await p.evaluate(() => { const i = document.querySelectorAll('#schedEditor .sched-cap:not(.team):not(.guest) input'); i[0].value = ''; i[0].dispatchEvent(new Event('input')); i[1].value = '6'; i[1].dispatchEvent(new Event('input'));
     const t = document.querySelectorAll('#schedEditor .sched-cap.team input'); t[0].value = '2'; t[0].dispatchEvent(new Event('input')); });
   await p.evaluate(() => saveScheduleForDate()); await p.waitForTimeout(1200);
   let ins = await p.evaluate(() => window.__sbCalls.filter(c => c.table === 'schedules' && c.op === 'insert').pop().payload.map(x => x.start_time + ':' + x.capacity + ':' + x.team_capacity).join(','));
@@ -175,10 +175,27 @@ const FAKE_SB = `
   r = await row('19:00'); r2 = await row('20:00');
   chk('저장 뒤 화면: 19:00 제한 없음 · 20:00 「정원 6명」', !/\//.test(r.count) && r.team === '팀 0/2' && r2.chip === '정원 6명', JSON.stringify([r, r2]));
 
+  // ── 외부인 상한(2026-12-02): 20:00 슬롯에 외부인 3명까지 — 남이 2명 적어 둠 ──
+  await p.evaluate(async ({ d, o }) => { const T = window.__T; const k2 = 'slot|1부|20:00';
+    T.schedules.find(x => x.id === 's2' || x.start_time === '20:00').guest_capacity = 3; state.schedules.filter(x => x.start_time === '20:00').forEach(x => { x.guest_capacity = 3; x.capacity = null; });
+    T.schedule_guests = T.schedule_guests.filter(x => x.slot_key !== k2); T.schedule_guests.push({ id: 'g9', schedule_date: d, slot_key: k2, host_profile_id: o, guest_count: 2, guest_names: '' });
+    try { gtSheetClose(); } catch (_) {} await fetchScheduleAttendees([d]); renderMemberPanel(); }, { d: DATE, o: OUTSIDER });
+  await p.waitForTimeout(300);
+  chk('외부인 상한: 칩 「외부 2/3」', await p.evaluate(() => [...document.querySelectorAll('.gt-guestcap-chip')].some(c => c.textContent.trim() === '외부 2/3' && !c.classList.contains('full'))));
+  await p.evaluate(() => gtGuestSheet(window.__DATE || state.schedules.find(x => x.start_time === '20:00').date, '1부', '20:00')); await p.waitForTimeout(300);
+  chk('외부인 상한: 시트 인원 수는 남은 1명까지 + 안내', await p.evaluate(() => document.querySelectorAll('#gtGuestCount option').length === 1 && /외부인은 3명까지\(지금 2명\)/.test((document.getElementById('gtGuestCapNote') || {}).textContent || '')));
+  await p.evaluate(async () => { gtSheetClose(); const d = state.schedules.find(x => x.start_time === '20:00').date; window.__T.schedule_guests.find(x => x.id === 'g9').guest_count = 3; await fetchScheduleAttendees([d]); renderMemberPanel(); gtGuestSheet(d, '1부', '20:00'); });
+  await p.waitForTimeout(300);
+  chk('외부인 상한: 차면 시트 대신 안내 · 칩 빨강 · 멤버 신청은 그대로 가능', /외부인은 3명까지/.test(await toast()) && await p.evaluate(() => !document.getElementById('gtGuestCount') && [...document.querySelectorAll('.gt-guestcap-chip.full')].some(c => c.textContent.trim() === '외부 3/3')));
+  await p.evaluate((d) => { try { gtSheetClose(); } catch (_) {} schedEditorInit(d); }, DATE); await p.waitForTimeout(300);
+  await p.evaluate(() => { const i = document.querySelectorAll('#schedEditor .sched-cap.guest input'); i[0].value = '6'; i[0].dispatchEvent(new Event('input')); });
+  await p.evaluate(() => saveScheduleForDate()); await p.waitForTimeout(500);
+  chk('편집기: 외부인 칸 저장(guest_capacity 6 · 불러올 때 20:00 은 3)', await p.evaluate(() => { const pl = window.__sbCalls.filter(c => c.table === 'schedules' && c.op === 'insert').pop().payload; return pl.find(x => x.start_time === '19:00').guest_capacity === 6 && pl.find(x => x.start_time === '20:00').guest_capacity === 3; }));
+
   // 컬럼이 아직 없으면(마이그레이션 전) 빼고 저장 + 안내
   await p.evaluate((d) => { window.__T.schedules.forEach(x => delete x.capacity); state.schedules.forEach(x => delete x.capacity); schedEditorInit(d); }, DATE);
   await p.waitForTimeout(300);
-  await p.evaluate(() => { const i = document.querySelectorAll('#schedEditor .sched-cap:not(.team) input'); i[0].value = '5'; i[0].dispatchEvent(new Event('input')); });
+  await p.evaluate(() => { const i = document.querySelectorAll('#schedEditor .sched-cap:not(.team):not(.guest) input'); i[0].value = '5'; i[0].dispatchEvent(new Event('input')); });
   await p.evaluate(() => saveScheduleForDate()); await p.waitForTimeout(400);
   const t1 = await toast(); await p.waitForTimeout(800);
   const noCol = await p.evaluate(() => window.__sbCalls.filter(c => c.table === 'schedules' && c.op === 'insert').pop().payload.every(x => !('capacity' in x)));

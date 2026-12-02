@@ -1372,6 +1372,16 @@
         }
         function _slotUsed(date, key) { return ((((state.scheduleSlotAttendees || {})[date] || {})[key]) || []).length + _guestTotal(_slotGuests(date, key)); }
         function _slotLeft(date, key) { const cap = _slotCapacity(date, key); return cap == null ? Infinity : Math.max(0, cap - _slotUsed(date, key)); }
+        // 외부인 상한(2026-12-02, schedules.guest_capacity — 비우면 정원 안에서 제한 없음): 그 슬롯 외부인 합계의 상한. 인원 정원과 둘 다 지켜야 한다. DB 트리거는 'GUEST_FULL'.
+        function _slotGuestCap(date, key) {
+            const row = (state.schedules || []).find(s => s.date === date && Number(s.guest_capacity) > 0 && slotAttKey(s.group_name || '', s.start_time) === key);
+            return row ? Number(row.guest_capacity) : null;
+        }
+        function _slotGuestLeft(date, key) { // 외부인을 더 받을 수 있는 수 = min(남은 정원, 외부인 상한 − 지금 외부인)
+            const g = _slotGuestCap(date, key);
+            return Math.min(_slotLeft(date, key), g == null ? Infinity : Math.max(0, g - _guestTotal(_slotGuests(date, key))));
+        }
+        function _guestFullErr(error) { return !!error && /GUEST_FULL/.test((error.code || '') + ' ' + (error.message || '')); }
         function _slotFullErr(error) { return !!error && /SLOT_FULL/.test((error.code || '') + ' ' + (error.message || '')); }
         // 팀 정원(같은 날, schedules.team_capacity): [팀으로 신청]한 팀 수 제한. 팀 신청 행에 schedule_attendees.team_id 가 남고,
         // 그 슬롯 행의 서로 다른 team_id 수가 「신청한 팀 수」다(개인 신청 행은 team_id 없음 — 팀 수에 안 들어간다). DB 트리거는 'TEAM_FULL'.
@@ -1383,7 +1393,7 @@
         function _slotTeamNames(date, key) { return _slotTeams(date, key).map(id => { const t = (state.teams || []).find(x => String(x.id) === String(id)); return t ? t.name : '다른 팀'; }); }
         function _teamFullErr(error) { return !!error && /TEAM_FULL/.test((error.code || '') + ' ' + (error.message || '')); }
         // 정원이 있는 슬롯만 신청 직전에 명단을 새로 받는다(그 사이 다른 사람이 신청했을 수 있음)
-        async function _slotFresh(date, key) { if (_slotCapacity(date, key) != null || _slotTeamCap(date, key) != null) { try { await fetchScheduleAttendees([date]); } catch (_) {} } }
+        async function _slotFresh(date, key) { if (_slotCapacity(date, key) != null || _slotTeamCap(date, key) != null || _slotGuestCap(date, key) != null) { try { await fetchScheduleAttendees([date]); } catch (_) {} } }
         function _slotGuests(date, key) { return _dateGuests(date).filter(g => (g.slot_key || '') === key); }
         function _guestTotal(list) { return (list || []).reduce((n, g) => n + (Number(g.guest_count) || 0), 0); }
         function _guestChipsHTML(list, myId) {
@@ -1405,9 +1415,11 @@
             if (!mine && !_guestsAllowed(date)) { showToast('이 일정은 외부인 참여 신청을 받지 않아요.'); return; }
             if (!mine) { const p = checkSignupPeriod(date); if (!p.ok) { showToast(p.msg, 4000); return; } }
             // 정원(2026-11-17): 남은 자리(+내가 이미 적은 인원)까지만 고를 수 있다
-            const room = Math.min(10, _slotLeft(date, key) + (mine ? Number(mine.guest_count) || 0 : 0));
-            if (room < 1) { showToast('정원이 차서 외부인 참여를 더 신청할 수 없어요.'); return; }
-            const capNote = _slotCapacity(date, key) != null ? `<div class="hint">이 시간은 정원 ${_slotCapacity(date, key)}명 · 남은 자리 ${_slotLeft(date, key)}명이에요.</div>` : '';
+            const room = Math.min(10, _slotGuestLeft(date, key) + (mine ? Number(mine.guest_count) || 0 : 0));
+            const gCap = _slotGuestCap(date, key);
+            if (room < 1) { showToast(gCap != null && _slotLeft(date, key) > 0 ? `외부인은 ${gCap}명까지라 더 신청할 수 없어요.` : '정원이 차서 외부인 참여를 더 신청할 수 없어요.'); return; }
+            const capBits = [_slotCapacity(date, key) != null ? `정원 ${_slotCapacity(date, key)}명 · 남은 자리 ${_slotLeft(date, key)}명` : '', gCap != null ? `외부인은 ${gCap}명까지(지금 ${_guestTotal(_slotGuests(date, key))}명)` : ''].filter(Boolean);
+            const capNote = capBits.length ? `<div class="hint" id="gtGuestCapNote">이 시간은 ${capBits.join(' · ')}이에요.</div>` : '';
             const opts = Array.from({ length: room }, (_, i) => i + 1).map(n => `<option value="${n}" ${mine && Number(mine.guest_count) === n ? 'selected' : ''}>${n}명</option>`).join('');
             gtSheetOpen(`외부인 참여 신청 · ${_gtFmtDate(date)} ${escapeHtml(startTime || '')}`, `
                 <form class="gt-guest-form" id="gtGuestForm" onsubmit="event.preventDefault();gtGuestSave('${date}','${(gn || '').replace(/'/g, "\\'")}','${startTime || ''}')">
@@ -1431,7 +1443,7 @@
             const res = document.getElementById('gtGuestResult');
             await _slotFresh(date, key);
             const mine = _slotGuests(date, key).find(g => g.host_profile_id === me.id) || null;
-            const room = _slotLeft(date, key) + (mine ? Number(mine.guest_count) || 0 : 0);
+            const room = _slotGuestLeft(date, key) + (mine ? Number(mine.guest_count) || 0 : 0);
             if (count > room) { if (res) res.textContent = room > 0 ? `남은 자리가 ${room}명이에요. 인원 수를 줄여주세요.` : '정원이 차서 신청할 수 없어요.'; renderMemberPanel(); return; }
             const payload = { guest_count: count, guest_names: names, updated_at: new Date().toISOString() };
             let error, row;
@@ -1443,6 +1455,7 @@
             if (error) {
                 console.error('schedule_guests save error:', error);
                 if (error.code === '42P01') { state._guestsUnavailable = true; if (res) res.textContent = 'Supabase 에서 20261102_schedule_guests.sql 을 먼저 실행해주세요.'; }
+                else if (_guestFullErr(error)) { if (res) res.textContent = '방금 외부인 자리가 찼어요. 인원 수를 줄여주세요.'; _slotFresh(date, key).then(() => renderMemberPanel()); }
                 else if (_slotFullErr(error)) { if (res) res.textContent = '방금 정원이 찼어요. 인원 수를 줄이거나 다른 시간을 골라주세요.'; _slotFresh(date, key).then(() => renderMemberPanel()); }
                 else if (res) res.textContent = '저장하지 못했습니다. 잠시 후 다시 시도해주세요.';
                 return;

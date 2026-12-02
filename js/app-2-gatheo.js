@@ -891,7 +891,8 @@
                     customName: isCustom ? s.team_name : '',
                     note: s.note || '',
                     capacity: Number(s.capacity) > 0 ? String(s.capacity) : '', // 정원(2026-11-17) — 비우면 제한 없음
-                    teamCapacity: Number(s.team_capacity) > 0 ? String(s.team_capacity) : '' // 팀 정원(팀으로 신청한 팀 수)
+                    teamCapacity: Number(s.team_capacity) > 0 ? String(s.team_capacity) : '', // 팀 정원(팀으로 신청한 팀 수)
+                    guestCapacity: Number(s.guest_capacity) > 0 ? String(s.guest_capacity) : '' // 외부인 상한(2026-12-02)
                 });
             });
             state.scheduleEditorGroups = groupOrder.length === 0
@@ -952,6 +953,9 @@
                             <label class="sched-cap team" title="이 시간에 [팀으로 신청]할 수 있는 팀 수. 비우면 제한 없음">팀 정원
                                 <input type="number" inputmode="numeric" min="1" max="99" value="${escapeHtml(String(e.teamCapacity || ''))}" placeholder="없음"
                                     oninput="schedEditorUpdateEntry(${gi},${ei},'teamCapacity',this.value)">팀</label>
+                            <label class="sched-cap guest" title="이 시간에 받을 외부인 수의 상한(정원 안에서). 비우면 정원까지 제한 없음">외부인
+                                <input type="number" inputmode="numeric" min="1" max="99" value="${escapeHtml(String(e.guestCapacity || ''))}" placeholder="없음"
+                                    oninput="schedEditorUpdateEntry(${gi},${ei},'guestCapacity',this.value)">명</label>
                             <button class="gaa-btn gaa-btn-sm gaa-btn-ghost" style="width:24px;height:24px;flex-shrink:0" type="button" onclick="schedEditorRemoveEntry(${gi},${ei})"
                                >×</button>
                         </div>
@@ -1100,6 +1104,7 @@
                         songs: team ? (team.songs||[]) : [], note: entry.note || null,
                         capacity: (() => { const n = parseInt(entry.capacity, 10); return n > 0 ? Math.min(n, 999) : null; })(),
                         team_capacity: (() => { const n = parseInt(entry.teamCapacity, 10); return n > 0 ? Math.min(n, 99) : null; })(),
+                        guest_capacity: (() => { const n = parseInt(entry.guestCapacity, 10); return n > 0 ? Math.min(n, 99) : null; })(),
                         show_banner: showBanner, allow_guests: allowGuests,
                         signup_open: signupOpen, signup_close: signupClose,
                         created_by: state.user ? (state.user.nickname || state.user.kakaoId) : null
@@ -1114,7 +1119,7 @@
             const oldIds = [...new Set([...(oldFetched || []).map(r => r.id), ...oldRows.map(r => r.id)])];
             // 나중에 추가된 컬럼(allow_guests·capacity)이 아직 없으면(마이그레이션 전) 처음부터 빼고 보낸다 — PostgREST 는 모르는 컬럼을 PGRST204 로 거절한다.
             // 그래도 거절되면 오류 문구에 나온 컬럼을 빼고 다시(컬럼마다 한 번).
-            const OPTIONAL = ['allow_guests', 'team_capacity', 'capacity']; // team_capacity 를 capacity 보다 먼저(오류 문구 대조가 부분 일치라서)
+            const OPTIONAL = ['allow_guests', 'guest_capacity', 'team_capacity', 'capacity']; // team_capacity 를 capacity 보다 먼저(오류 문구 대조가 부분 일치라서)
             const loaded = state.schedules || [];
             const dropped = new Set(OPTIONAL.filter(c => loaded.length > 0 && loaded.every(r => r[c] === undefined)));
             const strip = (rs) => rs.map(r => { const o = { ...r }; dropped.forEach(c => delete o[c]); return o; });
@@ -1132,6 +1137,7 @@
                 // 빠진 설정 안내는 저장 완료 토스트 자리에(따로 띄우면 바로 덮인다)
                 const skipped = [];
                 if (dropped.has('allow_guests') && allowGuests) skipped.push('외부인 참여 설정(20261102_schedules_allow_guests.sql)');
+                if (dropped.has('guest_capacity') && records.some(r => r.guest_capacity != null)) skipped.push('외부인 상한(20261202_schedule_guest_capacity.sql)');
                 if ((dropped.has('capacity') && wantsCap) || (dropped.has('team_capacity') && wantsTeamCap)) skipped.push('정원(20261117_schedule_capacity.sql)');
                 if (skipped.length) savedMsg = `일정은 저장했지만 ${skipped.join('·')}은 빠졌어요. Supabase 에서 괄호 안 SQL 을 실행한 뒤 다시 저장해주세요.`;
             }
@@ -1283,6 +1289,9 @@
                         // 팀 정원: [팀으로 신청]한 팀 수 / 팀 정원 — 차면 빨간 칩(새 팀은 신청 불가, 이미 신청한 팀·개인 신청은 그대로)
                         const teamCap = _slotTeamCap(date, slotKey), teamN = _slotTeams(date, slotKey).length;
                         const teamChip = teamCap == null ? '' : `<span class="status-badge sm ${teamN >= teamCap ? 'status-rejected' : 'status-neutral'} gt-teamcap-chip${teamN >= teamCap ? ' full' : ''}" style="flex-shrink:0" title="${escapeHtml(_slotTeamNames(date, slotKey).join(', ') || '아직 신청한 팀 없음')}">팀 ${teamN}/${teamCap}</span>`;
+                        // 외부인 상한(2026-12-02): 「외부 n/N」 — 차면 빨강(외부인 추가만 막힌다)
+                        const gCap = _slotGuestCap(date, slotKey);
+                        const gCapChip = gCap == null ? '' : `<span class="status-badge sm ${slotGuestN >= gCap ? 'status-rejected' : 'status-neutral'} gt-guestcap-chip${slotGuestN >= gCap ? ' full' : ''}" style="flex-shrink:0">외부 ${slotGuestN}/${gCap}</span>`;
                         const slotListId = 'slatt-' + date + '-' + (gn||'').replace(/[^a-zA-Z0-9가-힣]/g,'_') + '-' + (s.start_time||'').replace(/[^0-9]/g,'');
                         const slotChips = slotChipData.map(c => `<span style="background:${c.me?'var(--wds-primary)':'white'};color:${c.me?'#fff':'var(--wds-primary)'};border:1px solid var(--wds-primary);border-radius:4px;padding:1px 7px;font-size:0.7rem;font-weight:${c.me?'700':'600'};letter-spacing:0.02em">${escapeHtml(c.name)}${c.me?' (나)':''}</span>`).join('');
                         // 참여자수 버튼 — 시간과 같은 라인에 배치
@@ -1302,7 +1311,7 @@
                         return `<div style="background:var(--wds-gray-50);border-radius:8px;padding:9px 11px;margin-bottom:6px">
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                                 <span style="font-size:0.81rem;font-weight:800;color:var(--wds-primary);white-space:nowrap;background:rgba(51,102,255,0.1);padding:2px 8px;border-radius:6px;letter-spacing:0.03em">${escapeHtml(timeStr)}</span>
-                                ${slotCountBtn}${capChip}${teamChip}
+                                ${slotCountBtn}${capChip}${teamChip}${gCapChip}
                                 <span style="flex:1"></span>
                                 ${(teamBtn || guestBtn || slotBtn) ? `<div style="display:flex;gap:6px;margin-left:auto;flex-shrink:0">${teamBtn}${guestBtn}${slotBtn}</div>` : ''}
                             </div>
