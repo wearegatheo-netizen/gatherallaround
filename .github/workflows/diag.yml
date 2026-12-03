@@ -65,6 +65,10 @@ jobs:
             out=$(curl -sS -G --max-time 30 --data-urlencode "term=잔나비" --data-urlencode "limit=2" --data-urlencode "lang=ko_kr" "https://itunes.apple.com/search?$q")
             echo "$q -> $(echo "$out" | jq -c '{n:.resultCount, r:[.results[:2][] | {artistName,trackName}]}' 2>/dev/null || echo "$out" | head -c 150)"
           done
+          # 2026-12-03 부터 쓰는 조합: US 스토어 곡 검색 → 그 id 를 KR 스토어 lookup(한글 표기). 둘 다 건수가 나와야 곡 검색이 정상.
+          ids=$(curl -sS -G --max-time 30 --data-urlencode "term=잔나비" "https://itunes.apple.com/search?country=US&entity=song&lang=ko_kr&limit=5" | jq -r '[.results[].trackId] | join(",")')
+          echo "US song ids -> $ids"
+          curl -sS --max-time 30 "https://itunes.apple.com/lookup?id=$ids&country=KR&lang=ko_kr" | jq -c '{kr_lookup:.resultCount, r:[.results[:3][] | {artistName,trackName}]}' || true
       - name: /music-search 검색 샘플 (Deezer 프록시 — 애플 KR 뮤직비디오는 브라우저 직접 호출)
         # 검색은 우리 사이트 출처만 받으므로 Referer 를 붙인다. 결과 건수·출처만 출력.
         run: |

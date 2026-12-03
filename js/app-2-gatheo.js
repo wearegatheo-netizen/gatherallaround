@@ -1727,21 +1727,41 @@
         // 배경: 2026-09-28 iTunes KR 곡(entity=song) 검색이 전부 0건으로 바뀌어 기존 직접 호출이 멈춤.
         // 합치기: 애플 먼저(Deezer 가 있으면 60%까지), 제목+가수 정규화 키로 중복 제거, 한쪽 실패는 다른 쪽으로.
         const _musicKey = (v) => String(v || '').toLowerCase().normalize('NFKC').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
-        async function _appleMusicSearch(q, type, limit) {
-            const u = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=KR&entity=musicVideo&lang=ko_kr&limit=${type === 'artist' ? 25 : Math.min(limit * 2, 25)}`;
-            const r = await fetch(u);
+        // 애플 곡 검색(2026-12-03 — 「전에 아이튠즈 끊겨서 다 안 나온다」): KR 스토어는 곡(entity=song) 검색만 0건이고 **id 조회(lookup)는 정상**이다(실측).
+        //   ① US 스토어에서 곡 검색(전체 곡 목록, 한글 검색어도 됨·표기는 영문) → ② 그 trackId 들을 KR 스토어 lookup 으로 다시 조회해 한글 제목·가수로 바꾼다.
+        //   KR 스토어에 그 id 가 없는 곡은 US 표기 그대로. 여기에 종전 KR 뮤직비디오 결과를 뒤에 덧붙인다(곡 검색에 안 잡히는 것 보완).
+        const _itunes = async (path) => {
+            const r = await fetch('https://itunes.apple.com/' + path);
             if (!r.ok) throw new Error('apple ' + r.status);
             const d = await r.json().catch(() => ({}));
-            const rows = Array.isArray(d.results) ? d.results : [];
+            return Array.isArray(d.results) ? d.results : [];
+        };
+        const _appleRow = (x) => ({ title: String(x.trackName), artist: String(x.artistName || ''), artwork: x.artworkUrl100 || x.artworkUrl60 || '', source: 'apple' });
+        async function _appleSongSearch(q, n) {
+            const us = (await _itunes(`search?term=${encodeURIComponent(q)}&country=US&entity=song&lang=ko_kr&limit=${n}`)).filter(x => x.trackId && x.trackName);
+            if (!us.length) return [];
+            let kr = [];
+            try { kr = await _itunes(`lookup?id=${us.map(x => x.trackId).join(',')}&country=KR&lang=ko_kr`); } catch (e) { console.warn('apple kr lookup', e); }
+            const byId = new Map(kr.filter(x => x.trackId && x.trackName).map(x => [x.trackId, x]));
+            return us.map(x => _appleRow(byId.get(x.trackId) || x));
+        }
+        async function _appleMusicSearch(q, type, limit) {
+            const n = type === 'artist' ? 25 : Math.min(limit * 2, 25);
+            const [songsR, mvR] = await Promise.allSettled([
+                _appleSongSearch(q, n),
+                _itunes(`search?term=${encodeURIComponent(q)}&country=KR&entity=musicVideo&lang=ko_kr&limit=${n}`)]);
+            if (songsR.status === 'rejected' && mvR.status === 'rejected') throw songsR.reason;
+            const songs = songsR.status === 'fulfilled' ? songsR.value : [];
+            const mvs = (mvR.status === 'fulfilled' ? mvR.value : []).filter(x => x.trackName).map(_appleRow);
             if (type === 'artist') {
-                // 뮤직비디오 artistName 은 "Agust D & 아이유"처럼 합작 표기가 섞이므로 쪼개고, 검색어를 포함한 이름을 앞으로
+                // artistName 은 "Agust D & 아이유"처럼 합작 표기가 섞이므로 쪼개고, 검색어를 포함한 이름을 앞으로
                 const names = [];
-                for (const x of rows) for (const part of String(x.artistName || '').split(/\s*[&,]\s*|\s+feat\.?\s+/i)) if (part.trim()) names.push(part.trim());
+                for (const x of songs.concat(mvs)) for (const part of String(x.artist || '').split(/\s*[&,]\s*|\s+feat\.?\s+/i)) if (part.trim()) names.push(part.trim());
                 const ql = q.toLowerCase();
                 names.sort((a, b) => Number(b.toLowerCase().includes(ql)) - Number(a.toLowerCase().includes(ql)));
                 return names.map(name => ({ name, image: '', source: 'apple' }));
             }
-            return rows.filter(x => x.trackName).map(x => ({ title: String(x.trackName), artist: String(x.artistName || ''), artwork: x.artworkUrl100 || x.artworkUrl60 || '', source: 'apple' }));
+            return songs.concat(mvs);
         }
         async function _deezerMusicSearch(q, type, limit) {
             const r = await fetch(`/music-search?q=${encodeURIComponent(q)}&type=${type}&limit=${limit}`);
@@ -1754,7 +1774,7 @@
             const seen = new Set();
             const uniq = (list) => (list || []).filter(x => { const k = keyOf(x); if (!k || seen.has(k)) return false; seen.add(k); return true; });
             const a = uniq(apple), s = uniq(other);
-            const appleCap = s.length ? Math.max(1, Math.ceil(limit * 0.6)) : limit;
+            const appleCap = s.length ? Math.max(1, Math.ceil(limit * 0.75)) : limit; // 애플이 다시 전체 곡을 주므로 비중을 올림(종전 60%)
             const out = a.slice(0, appleCap).concat(s);
             if (out.length < limit) out.push(...a.slice(appleCap));
             return out.slice(0, limit);

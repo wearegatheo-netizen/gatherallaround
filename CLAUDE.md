@@ -44,12 +44,13 @@
   **호스트 센터**(관리 콘솔): 알약 탭 `_hostTabBar()` → `.cm-seg`(공연 관리/팀 관리), 요약은 `.gt-tiles`(예정 공연·예매 매수(대기)·확정 매출), 로그인 카드 `.host-card.sx-login`, 폼 머리 [‹ 대시보드]는 `.cm-top`.
   `.host-card` 는 gray-200·16px 로 통일. 캡처 scratchpad `shows/shoot-after.js`(`W/H/OUT/TAG/DARK`), 테스트 `tests/ui-shows.js`(알약 탭·앱 바 알약 확인)·`tests/ui-host.js`.
 - 가수·곡 검색(마이페이지 음악 취향·팀 연습곡): 두 축을 **브라우저 `musicSearch(q,type,limit)`** 가 합친다 —
-  ① 애플 iTunes **KR 뮤직비디오**(한글 표기·표지) 브라우저 직접 호출(`_appleMusicSearch`; Workers 에서 부르면 애플이 429 로 막음, 실측)
+  ① 애플 iTunes 브라우저 직접 호출(`_appleMusicSearch`; Workers 에서 부르면 애플이 429 로 막음, 실측) — **곡 = US 스토어 검색 + KR 스토어 lookup**(2026-12-03, `_appleSongSearch`):
+     KR 스토어는 곡 **검색**(entity=song)만 0건이고 **id 조회(`/lookup?id=…&country=KR&lang=ko_kr`)는 정상**이라, US 스토어에서 곡을 검색해(전체 곡, 한글 검색어도 됨·표기는 영문) 받은 trackId 들을 KR lookup 으로 한글 제목·가수로 바꾼다(KR 에 없는 id·lookup 실패는 US 표기 그대로). 여기에 종전 **KR 뮤직비디오** 결과를 뒤에 붙인다. 가수 검색은 이 곡·뮤직비디오의 가수 이름에서 뽑는다. 검색 한 번에 애플 호출 3회(분당 약 20회 제한 — 버튼 검색이라 여유).
   ② **Deezer**(무료·키 없음, CORS 없음)는 `functions/music-search.js` 프록시(`/search/track|artist`, 오류가 HTTP 200 본문 `error`로도 옴 — 쿼터 code 4, no data 800은 빈 결과).
   2026-09-28 iTunes KR 스토어 `entity=song` 결과가 전부 0건으로 바뀌어(코드 변경 없이 깨짐) 교체. 스포티파이는 앱 소유 계정 **프리미엄 필수**(403)라 같은 날 Deezer 로 교체(SPOTIFY_* 환경변수 미사용).
-  합치기 `_mergeMusicResults`(애플 먼저·정규화 키 중복 제거), 결과 없음·실패 시 입력값 그대로 등록하는 칩/줄.
+  합치기 `_mergeMusicResults`(애플 먼저 75%까지·정규화 키 중복 제거), 결과 없음·실패 시 입력값 그대로 등록하는 칩/줄.
   서버 함수는 우리 출처만(Sec-Fetch-Site/Origin/Referer), q≤60자, 1일 캐시(Deezer IP 쿼터 5초 50회 보호), 실패는 **500** JSON(502 는 Cloudflare 가 본문을 가림).
-  상태는 `functions-diagnostics` 워크플로로 확인.
+  상태는 `functions-diagnostics` 워크플로로 확인(「iTunes Search API」 단계에 US 검색→KR lookup 건수). 테스트 `tests/ui-music-search.js`(6). 멜론·바이브 등 국내 서비스의 비공개 검색 주소는 쓰지 않는다(공식 공개 API 만).
 - **경로형 섹션 주소(2026-11-05, 「모든 링크 # 빼도 연결」)**: 인스타 프로필 링크·카톡 인앱 브라우저가 URL 의 `#해시`를 버려 `/#perf` 같은 링크가 포털에서 멈췄다.
   SPA 섹션(`_NAV_PAGES`: gatheo·band·band-news·community·perf·shows·host)의 **모든 해시 주소를 경로로도 받는다** — `/perf` = `/#perf`, `/band/times`, `/shows/ticket/<코드>`, `/gatheo/board/<id>`, `/community/test` …
   서버 `functions/_middleware.js`(`appRouteFromPath` → `appRouteResponse`): GET/HEAD 이고 첫 세그먼트가 섹션이면 루트 셸(`env.ASSETS` `/`)을 그 URL 에서 200 으로 내고 `<head>` 머리에
