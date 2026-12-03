@@ -1,0 +1,46 @@
+# 곡 검색 점검(임시) — 개발 환경에서 음악 API 접속이 막혀 있어 GitHub 실행기로 **공개 API** 의 응답과 한국 곡 범위를 본다.
+# 대상은 공식 공개 검색 API 뿐: 애플 iTunes Search API · Deezer API · MusicBrainz API · ManiaDB 오픈 API.
+name: music-probe
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/music-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: probe
+        run: |
+          enc(){ python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$1"; }
+          t(){ echo "---- $1"; code=$(curl -sS -m 20 -A "gatherallaround-music-probe/1.0" -D /tmp/h -o /tmp/b -w "%{http_code}" "$2" || true); echo "status=$code bytes=$(wc -c </tmp/b) cors=$(grep -i '^access-control-allow-origin' /tmp/h | tr -d '\r' | head -1)"; python3 - "$1" <<'PY' || head -c 300 /tmp/b
+          import json,sys,re
+          raw=open('/tmp/b',encoding='utf-8',errors='replace').read()
+          try:
+              d=json.loads(raw)
+          except Exception:
+              print('  (json 아님) '+re.sub(r'\s+',' ',raw)[:300]); sys.exit(0)
+          rows=d.get('results') or d.get('data') or d.get('recordings') or []
+          print('  count=',d.get('resultCount',d.get('total',d.get('count',len(rows)))))
+          for x in rows[:5]:
+              title=x.get('trackName') or x.get('collectionName') or x.get('title') or ''
+              art=x.get('artistName') or (x.get('artist') or {}).get('name') if isinstance(x.get('artist'),dict) else x.get('artistName') or ''
+              if not art and x.get('artist-credit'): art=x['artist-credit'][0].get('name','')
+              print('  -',x.get('wrapperType') or x.get('kind') or x.get('type') or '', '|', title, '|', art)
+          if isinstance(d.get('error'),dict): print('  error=',d['error'])
+          PY
+          sleep 1; }
+          for q in "잔나비" "주저하는 연인들을 위해" "실리카겔 NO PAIN" "검정치마 기다린 만큼, 더" "wave to earth seasons" "데이식스 한 페이지가 될 수 있게" "혁오 TOMBOY"; do
+            Q=$(enc "$q"); echo; echo "==================== $q"
+            t "itunes KR song"        "https://itunes.apple.com/search?term=$Q&country=KR&media=music&entity=song&lang=ko_kr&limit=5"
+            t "itunes KR musicTrack"  "https://itunes.apple.com/search?term=$Q&country=KR&entity=musicTrack&lang=ko_kr&limit=5"
+            t "itunes KR default"     "https://itunes.apple.com/search?term=$Q&country=KR&media=music&lang=ko_kr&limit=5"
+            t "itunes KR musicVideo"  "https://itunes.apple.com/search?term=$Q&country=KR&entity=musicVideo&lang=ko_kr&limit=5"
+            t "itunes KR album"       "https://itunes.apple.com/search?term=$Q&country=KR&entity=album&lang=ko_kr&limit=3"
+            t "itunes JP song"        "https://itunes.apple.com/search?term=$Q&country=JP&entity=song&lang=ko_kr&limit=5"
+            t "itunes US song"        "https://itunes.apple.com/search?term=$Q&country=US&entity=song&lang=ko_kr&limit=5"
+            t "deezer track"          "https://api.deezer.com/search/track?q=$Q&limit=5"
+            t "musicbrainz"           "https://musicbrainz.org/ws/2/recording?query=$Q&fmt=json&limit=5"
+            t "maniadb"               "https://www.maniadb.com/api/search/$Q/?sr=song&display=5&key=example&v=0.5"
+          done
