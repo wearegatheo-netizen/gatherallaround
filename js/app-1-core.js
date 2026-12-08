@@ -1471,6 +1471,58 @@
             return (state.teams || []).filter(t => !isPastTeam(t) && (t.members || []).some(sl => sl.memberId === myId));
         }
         function _teamMemberIds(t) { return [...new Set(((t && t.members) || []).map(sl => sl.memberId).filter(Boolean))]; }
+        // 팀의 용병(2026-12-08, teams.members 의 guest 슬롯)은 [팀 전체 신청] 때 **신청한 사람의 외부인 줄**(schedule_guests, 호스트당 슬롯 한 줄)에 자동으로 들어간다.
+        // 외부인 줄은 본인 것만 고칠 수 있어(gw) 내 줄에 합친다. 이미 팀원 누군가의 줄에 같은 이름이 있으면 다시 넣지 않는다. 외부인을 안 받는 날·자리가 없으면 멤버만 신청하고 알린다.
+        function _teamGuestNames(t) { return [...new Set(((t && t.members) || []).filter(sl => sl.guest && !sl.memberId).map(sl => String(sl.memberName || '').trim()).filter(Boolean))]; }
+        function _guestRowNames(g) { return String((g && g.guest_names) || '').split(',').map(x => x.trim()).filter(Boolean); }
+        function _teamGuestPending(t, date, key) {
+            const ids = _teamMemberIds(t);
+            const have = new Set(_slotGuests(date, key).filter(g => ids.includes(g.host_profile_id)).flatMap(_guestRowNames));
+            return _teamGuestNames(t).filter(n => !have.has(n));
+        }
+        async function _teamGuestsAdd(date, key, t, me) {
+            const pending = _teamGuestPending(t, date, key);
+            if (!pending.length) return { added: 0, skipped: 0 };
+            if (state._guestsUnavailable || !_guestsAllowed(date)) return { added: 0, skipped: pending.length, why: 'off' };
+            const mine = _slotGuests(date, key).find(g => g.host_profile_id === me.id) || null;
+            const room = Math.max(0, Math.min(_slotGuestLeft(date, key), 30 - (mine ? Number(mine.guest_count) || 0 : 0)));
+            const take = pending.slice(0, room);
+            if (!take.length) return { added: 0, skipped: pending.length, why: 'full' };
+            const payload = { guest_count: (mine ? Number(mine.guest_count) || 0 : 0) + take.length, guest_names: _guestRowNames(mine).concat(take).join(', '), updated_at: new Date().toISOString() };
+            let error, row;
+            if (mine) { ({ error } = await supabaseClient.from('schedule_guests').update(payload).eq('id', mine.id)); row = Object.assign({}, mine, payload); }
+            else {
+                const ins = { schedule_date: date, slot_key: key, host_profile_id: me.id, ...payload };
+                const r = await supabaseClient.from('schedule_guests').insert(ins).select().single(); error = r.error; const d = Array.isArray(r.data) ? r.data[0] : r.data; row = d || Object.assign({ id: 'tmp-' + Date.now() }, ins);
+            }
+            if (error) { console.error('team guest add error:', error); return { added: 0, skipped: pending.length, why: (_guestFullErr(error) || _slotFullErr(error)) ? 'full' : 'err' }; }
+            if (!state.scheduleGuests) state.scheduleGuests = {};
+            state.scheduleGuests[date] = _dateGuests(date).filter(g => g.id !== row.id).concat([row]);
+            return { added: take.length, skipped: pending.length - take.length, why: pending.length > take.length ? 'full' : '' };
+        }
+        // 팀 전체 취소 때: 내 외부인 줄에 있는 이 팀 용병을 뺀다(다른 팀원 줄에 있으면 그 사람 이름을 돌려준다)
+        async function _teamGuestsRemove(date, key, t, me) {
+            const names = _teamGuestNames(t); if (!names.length) return { removed: 0 };
+            const rows = _slotGuests(date, key);
+            const mine = rows.find(g => g.host_profile_id === me.id) || null;
+            const hit = mine ? _guestRowNames(mine).filter(n => names.includes(n)) : [];
+            let removed = 0;
+            if (hit.length) {
+                const keep = _guestRowNames(mine).filter(n => !names.includes(n));
+                const cnt = (Number(mine.guest_count) || 0) - hit.length;
+                let error;
+                if (cnt < 1) ({ error } = await supabaseClient.from('schedule_guests').delete().eq('id', mine.id));
+                else ({ error } = await supabaseClient.from('schedule_guests').update({ guest_count: cnt, guest_names: keep.join(', '), updated_at: new Date().toISOString() }).eq('id', mine.id));
+                if (!error) {
+                    removed = hit.length;
+                    state.scheduleGuests[date] = _dateGuests(date).filter(g => g.id !== mine.id).concat(cnt < 1 ? [] : [Object.assign({}, mine, { guest_count: cnt, guest_names: keep.join(', ') })]);
+                } else console.error('team guest remove error:', error);
+            }
+            const ids = _teamMemberIds(t);
+            const other = rows.find(g => g.host_profile_id !== me.id && ids.includes(g.host_profile_id) && _guestRowNames(g).some(n => names.includes(n)));
+            const om = other ? _gtMemberById(other.host_profile_id) : null;
+            return { removed, other: om ? om.name.replace(/\s*\(.*?\)\s*$/, '') : (other ? '다른 팀원' : '') };
+        }
         function gtTeamApplySheet(date, gn, startTime) {
             if (!state.user) { showToast('로그인이 필요합니다.'); return; }
             const me = _gtMe(); if (!me) { showToast('승인된 멤버만 신청할 수 있어요.'); return; }
@@ -1487,13 +1539,18 @@
                 const chips = [...ids].sort((a, b) => (b === lid ? 1 : 0) - (a === lid ? 1 : 0)).map(id => { const m = _gtMemberById(id); const n = m ? m.name.replace(/\s*\(.*?\)\s*$/, '') : '?'; const on = cur.includes(id); return `<span class="gt-att-chip${on ? ' me' : ''}" title="${on ? '신청됨' : '미신청'}">${id === lid ? '👑 ' : ''}${escapeHtml(n)}${on ? ' ✓' : ''}</span>`; }).join('');
                 const noRoom = rest > left; // 정원(2026-11-17): 남은 자리가 미신청 팀원 수보다 적으면 팀 전체 신청 불가
                 const teamFull = tcap != null && !inTeams.some(id => String(id) === String(t.id)) && inTeams.length >= tcap; // 이미 신청한 팀은 팀원 추가 가능
-                const canApply = rest > 0 && period.ok && !noRoom && !teamFull;
+                const gAll = _teamGuestNames(t), gPend = _teamGuestPending(t, date, key);
+                const gOk = !state._guestsUnavailable && _guestsAllowed(date);
+                const gNote = !gAll.length ? '' : `<div class="gt-cap-note info">용병 ${gAll.length}명(${escapeHtml(gAll.join(', '))})${!gPend.length ? '은 외부인으로 신청돼 있어요.' : (gOk ? '은 외부인으로 함께 신청돼요.' : '은 이 일정이 외부인을 받지 않아 신청되지 않아요.')}</div>`;
+                const gOnly = rest === 0 && gPend.length > 0 && gOk && applied.length > 0; // 팀원은 다 신청됐고 용병만 남음
+                const canApply = period.ok && ((rest > 0 && !noRoom && !teamFull) || gOnly);
                 return `<div class="gt-team-apply" data-team="${t.id}">
                     <div class="h"><b>${escapeHtml(t.name)}</b><span>${applied.length}/${ids.length}명 신청됨</span></div>
                     <div class="gt-att-chips" style="margin:6px 0 10px">${chips}</div>
+                    ${gNote}
                     ${rest > 0 && teamFull ? `<div class="gt-cap-note">팀 정원 ${tcap}팀이 모두 찼어요.</div>` : (rest > 0 && noRoom ? `<div class="gt-cap-note">남은 자리 ${left}명 — 미신청 팀원 ${rest}명을 모두 신청할 수 없어요.</div>` : '')}
                     <div style="display:flex;gap:8px">
-                        <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" style="flex:2" ${canApply ? '' : 'disabled'} onclick="gtTeamApply('${date}','${key.replace(/'/g, "\\'")}','${t.id}')">${rest > 0 ? `팀 전체 신청 (+${rest}명)` : '모두 신청됨'}</button>
+                        <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" style="flex:2" ${canApply ? '' : 'disabled'} onclick="gtTeamApply('${date}','${key.replace(/'/g, "\\'")}','${t.id}')">${rest > 0 ? `팀 전체 신청 (+${rest}명${gPend.length && gOk ? ` · 용병 ${gPend.length}` : ''})` : (gOnly ? `용병 ${gPend.length}명 외부인 신청` : '모두 신청됨')}</button>
                         ${applied.length ? `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-danger" style="flex:1" onclick="gtTeamCancel('${date}','${key.replace(/'/g, "\\'")}','${t.id}')">팀 전체 취소</button>` : ''}
                     </div>
                 </div>`;
@@ -1512,7 +1569,13 @@
             await _slotFresh(date, key);
             const cur = ((state.scheduleSlotAttendees || {})[date] || {})[key] || [];
             const ids = _teamMemberIds(t).filter(id => !cur.includes(id));
-            if (!ids.length) { showToast('이미 모두 신청돼 있어요.'); return; }
+            const gTail = (g) => g.added ? ` · 용병 ${g.added}명은 외부인으로 넣었어요` : (g.skipped ? (g.why === 'off' ? ` · 용병 ${g.skipped}명은 이 일정이 외부인을 받지 않아 빠졌어요` : g.why === 'full' ? ` · 용병 ${g.skipped}명은 외부인 자리가 없어 빠졌어요` : ` · 용병 ${g.skipped}명은 넣지 못했어요`) : '');
+            if (!ids.length) {
+                const g = await _teamGuestsAdd(date, key, t, me);
+                if (!g.added && !g.skipped) { showToast('이미 모두 신청돼 있어요.'); return; }
+                gtSheetClose(); showToast(('팀원은 모두 신청돼 있어요' + gTail(g)).replace(/^팀원은 모두 신청돼 있어요 · 용병 (\d+)명은 외부인으로 넣었어요$/, '용병 $1명을 외부인으로 신청했어요.'), 4000);
+                renderMemberPanel(); gtHomeRefresh(); return;
+            }
             const tcap = _slotTeamCap(date, key), inTeams = _slotTeams(date, key);
             if (tcap != null && !inTeams.some(id => String(id) === String(teamId)) && inTeams.length >= tcap) { gtSheetClose(); showToast(`팀 정원 ${tcap}팀이 모두 찼어요. 다른 시간을 골라주세요.`, 4000); renderMemberPanel(); return; }
             const left = _slotLeft(date, key);
@@ -1533,7 +1596,8 @@
                 const tl = state.scheduleSlotTeams[date][key] || [];
                 if (!tl.some(id => String(id) === String(teamId))) state.scheduleSlotTeams[date][key] = [...tl, String(teamId)];
             }
-            gtSheetClose(); showToast(`${t.name} 팀원 ${ids.length}명을 신청했어요.`);
+            const g = await _teamGuestsAdd(date, key, t, me);
+            gtSheetClose(); showToast(`${t.name} 팀원 ${ids.length}명을 신청했어요${gTail(g)}${gTail(g) ? '' : '.'}`, gTail(g) ? 4500 : undefined);
             renderMemberPanel(); gtHomeRefresh();
         }
         async function gtTeamCancel(date, key, teamId) {
@@ -1547,7 +1611,8 @@
             if (error) { console.error('team cancel error:', error); showToast('취소하지 못했습니다. 잠시 후 다시 시도해주세요.'); return; }
             state.scheduleSlotAttendees[date][key] = cur.filter(id => !ids.includes(id));
             try { await fetchScheduleAttendees([date]); } catch (_) {} // 팀 수 집계(team_id) 다시
-            gtSheetClose(); showToast(`${t.name} 팀원 ${ids.length}명의 신청을 취소했어요.`);
+            const gr = await _teamGuestsRemove(date, key, t, me);
+            gtSheetClose(); showToast(`${t.name} 팀원 ${ids.length}명의 신청을 취소했어요.${gr.removed ? ` 용병 ${gr.removed}명도 뺐어요.` : ''}${gr.other ? ` 용병은 ${gr.other} 님의 외부인 줄에 있어 그분이 빼야 해요.` : ''}`, gr.other ? 5000 : undefined);
             renderMemberPanel(); gtHomeRefresh();
         }
         async function gtGuestDelete(id, date) {

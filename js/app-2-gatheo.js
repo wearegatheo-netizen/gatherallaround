@@ -362,11 +362,28 @@
                     sel.value = ''; return;
                 }
                 teamMemberIds.forEach(mid => state.participantIds.push(mid));
+                if (_resFillTeamGuests(team, 'participantEtcInput', 'participantCountInput')) {
+                    state.participantEtc = document.getElementById('participantEtcInput').value;
+                    state.participantCount = parseInt(document.getElementById('participantCountInput').value, 10) || 0;
+                }
             }
             sel.value = '';
             renderParticipantSelector();
         }
 
+        // 팀의 용병(2026-12-08)을 예약의 「기타」 칸·비등록 참여 인원에 자동으로 적는다 — 이미 적힌 이름은 건너뛴다. 넣은 수를 돌려준다.
+        function _resFillTeamGuests(team, etcId, countId) {
+            const names = [...new Set(((team && team.members) || []).filter(sl => sl.guest && !sl.memberId).map(sl => String(sl.memberName || '').trim()).filter(Boolean))];
+            const etc = document.getElementById(etcId), cnt = document.getElementById(countId);
+            if (!names.length || !etc) return 0;
+            const have = etc.value.split(',').map(x => x.trim()).filter(Boolean);
+            const add = names.filter(n => !have.includes(n));
+            if (!add.length) return 0;
+            etc.value = have.concat(add).join(', ');
+            if (cnt) cnt.value = Math.min(99, (parseInt(cnt.value, 10) || 0) + add.length);
+            showToast(`용병 ${add.length}명(${add.join(', ')})을 기타 칸에 적었어요.`);
+            return add.length;
+        }
         function removeParticipant(memberId) {
             const idx = state.participantIds.indexOf(memberId);
             if (idx >= 0) state.participantIds.splice(idx, 1);
@@ -466,6 +483,7 @@
                     sel.value = ''; return;
                 }
                 teamMemberIds.forEach(mid => cur.push(mid));
+                _resFillTeamGuests(team, 'editParticipantEtcInput', 'editParticipantCountInput');
             }
             state.editingResParticipantIds = cur;
             sel.value = '';

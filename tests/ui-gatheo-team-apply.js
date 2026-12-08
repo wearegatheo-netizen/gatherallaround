@@ -148,6 +148,28 @@ const FAKE_SB = `
   await p.evaluate(() => editTeam('t3')); await p.waitForTimeout(300);
   chk('다시 열면 용병 이름 유지', await p.evaluate(() => (document.querySelector('#teamSlots .slot-guest-input') || {}).value === '최용병'));
 
+  // 용병 → 일정표 팀 신청 때 내 외부인 줄에 자동 반영 / 예약 「기타」 칸 자동 작성
+  await p.evaluate(() => { hideTeamForm(); state.teams.push({ id: 't9', name: '용병 팀', members: [{ session: '기타', memberId: _gtMe().id, leader: true }, { session: '드럼', memberId: null, memberName: '최용병', guest: true }, { session: '건반', memberId: null, memberName: '한용병', guest: true }], created_at: '2026-11-01T00:00:00Z' }); state.schedules.forEach(x => { x.capacity = null; x.team_capacity = null; x.signup_close = null; }); });
+  const K = 'slot|1부|19:00';
+  const before = await p.evaluate(([d, k]) => ({ att: (((state.scheduleSlotAttendees || {})[d] || {})[k] || []).length, g: _guestTotal(_slotGuests(d, k)) }), [DATE, K]);
+  await p.evaluate(() => setMemberTab('schedule')); await p.waitForTimeout(600);
+  await p.evaluate(([d]) => gtTeamApplySheet(d, '1부', '19:00'), [DATE]); await p.waitForTimeout(300);
+  chk('시트: 용병 안내 줄', /용병 2명\(최용병, 한용병\)은 외부인으로 함께 신청/.test(await p.evaluate(() => (document.querySelector('.gt-team-apply[data-team="t9"]') || {}).textContent || '')));
+  await p.evaluate(([d, k]) => gtTeamApply(d, k, 't9'), [DATE, K]); await p.waitForTimeout(700);
+  const after = await p.evaluate(([d, k]) => ({ att: (((state.scheduleSlotAttendees || {})[d] || {})[k] || []).length, g: _guestTotal(_slotGuests(d, k)), mine: (_slotGuests(d, k).find(x => x.host_profile_id === _gtMe().id) || {}).guest_names }), [DATE, K]);
+  chk('팀 신청: 멤버 +1 · 외부 +2(내 줄에 이름)', after.att === before.att + 1 && after.g === before.g + 2 && /최용병, 한용병/.test(after.mine || ''), JSON.stringify([before, after]));
+  await p.evaluate(([d, k]) => gtTeamApply(d, k, 't9'), [DATE, K]); await p.waitForTimeout(400);
+  chk('다시 눌러도 중복 안 됨', await p.evaluate(([d, k]) => _guestTotal(_slotGuests(d, k)), [DATE, K]) === after.g);
+  await p.evaluate(([d, k]) => gtTeamCancel(d, k, 't9'), [DATE, K]); await p.waitForTimeout(700);
+  chk('팀 전체 취소: 용병도 빠짐', await p.evaluate(([d, k]) => _guestTotal(_slotGuests(d, k)), [DATE, K]) === before.g);
+  await p.evaluate(() => { state.schedules.forEach(x => { x.allow_guests = false; }); });
+  await p.evaluate(([d, k]) => gtTeamApply(d, k, 't9'), [DATE, K]); await p.waitForTimeout(700);
+  chk('외부인 안 받는 날: 멤버만 신청', await p.evaluate(([d, k]) => _guestTotal(_slotGuests(d, k)), [DATE, K]) === before.g && await p.evaluate(([d, k]) => (((state.scheduleSlotAttendees || {})[d] || {})[k] || []).includes(_gtMe().id), [DATE, K]));
+  await p.evaluate(() => { state.participantIds = []; const s = document.getElementById('participantSelect'); const o = document.createElement('option'); o.value = 'T:t9'; s.appendChild(o); s.value = 'T:t9'; addParticipantFromSelect(); });
+  await p.waitForTimeout(200);
+  const etc = await p.evaluate(() => ({ v: document.getElementById('participantEtcInput').value, c: document.getElementById('participantCountInput').value, se: state.participantEtc, sc: state.participantCount }));
+  chk('예약: 팀을 고르면 기타 칸·비등록 인원 자동', etc.v === '최용병, 한용병' && etc.c === '2' && etc.se === etc.v && etc.sc === 2, JSON.stringify(etc));
+
   chk('pageerror 없음', errs.length === 0, errs.join(' | ').slice(0, 200));
   await br.close();
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
