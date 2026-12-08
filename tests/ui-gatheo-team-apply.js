@@ -122,6 +122,32 @@ const FAKE_SB = `
   await p.waitForTimeout(900);
   chk('진행 중 팀이 없으면 [팀] 버튼 없음', await p.evaluate(() => !document.querySelector('.gt-team-btn')));
 
+  // 용병(2026-12-08): 팀 구성 폼에서 멤버가 아닌 사람을 이름으로 추가
+  await p.evaluate(() => setMemberTab('teams'));
+  await p.waitForTimeout(700);
+  await p.evaluate(() => editTeam('t3'));
+  await p.waitForTimeout(400);
+  await p.evaluate(() => addTeamSlot());
+  const gi = await p.evaluate(() => document.querySelectorAll('#teamSlots .team-slot-row').length - 1);
+  const row = p.locator('#teamSlots .team-slot-row').nth(gi);
+  await row.locator('.slot-session-input').fill('기타'); await row.locator('.slot-session-input').dispatchEvent('change');
+  chk('멤버 셀렉트에 「용병」 선택지', await row.locator('select option[value="__guest"]').count() === 1);
+  await row.locator('select').selectOption('__guest');
+  chk('용병을 고르면 이름 입력칸', await p.locator('#teamSlots .team-slot-row').nth(gi).locator('.slot-guest-input').count() === 1);
+  await p.evaluate(() => saveTeam()); await p.waitForTimeout(300);
+  chk('이름 없이 저장하면 막힘', await p.evaluate(() => !!document.getElementById('teamSlots')));
+  await p.locator('#teamSlots .team-slot-row').nth(gi).locator('.slot-guest-input').fill('최용병');
+  await p.evaluate(() => saveTeam()); await p.waitForTimeout(900);
+  const saved = await p.evaluate(() => (window.__sbCalls.filter(c => c.table === 'teams' && c.op === 'update').pop() || {}).payload);
+  const gs = saved && (saved.members || []).find(m => m.guest);
+  chk('저장: guest 슬롯(memberId 없음 · 이름)', !!gs && gs.memberId === null && gs.memberName === '최용병' && gs.session === '기타', JSON.stringify(gs));
+  chk('기존 멤버 슬롯은 그대로', !!saved && saved.members.some(m => m.memberId === 'd0000000-0000-4000-8000-000000000004' && !m.guest));
+  const chip = await p.evaluate(() => (document.querySelector('#team-t3 .team-slot.guest') || {}).textContent || '');
+  chk('팀 카드에 용병 칩', /최용병/.test(chip) && /용병/.test(chip), chip);
+  chk('용병은 팀 신청 대상(멤버 id)에 없음', await p.evaluate(() => _teamMemberIds(state.teams.find(t => t.id === 't3')).length === 1));
+  await p.evaluate(() => editTeam('t3')); await p.waitForTimeout(300);
+  chk('다시 열면 용병 이름 유지', await p.evaluate(() => (document.querySelector('#teamSlots .slot-guest-input') || {}).value === '최용병'));
+
   chk('pageerror 없음', errs.length === 0, errs.join(' | ').slice(0, 200));
   await br.close();
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

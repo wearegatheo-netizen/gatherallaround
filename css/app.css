@@ -1434,6 +1434,9 @@
         .team-slot-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
         .team-slot-row .slot-session-input { flex: 0 0 90px; margin-bottom: 0 !important; }
         .team-slot-row select { flex: 1; margin-bottom: 0 !important; }
+        .team-slot-row .slot-guest-input { flex: 1; min-width: 0; margin-bottom: 0 !important; }
+        .team-slot.guest { border-style: dashed; }
+        .team-slot.guest em { font-style: normal; font-size: 0.66rem; color: var(--wds-gray-500); margin-left: 2px; }
         .slot-remove { padding: 4px 10px; background: none; border: 1px solid var(--wds-gray-300); border-radius: 4px; cursor: pointer; color: var(--wds-gray-500); flex-shrink: 0; }
         .slot-remove:hover { border-color: #e74c3c; color: #e74c3c; }
         .music-search-box { background: var(--wds-gray-100); padding: 10px; border-radius: var(--wds-radius-s); margin-bottom: 12px; }
@@ -1556,6 +1559,8 @@
             .team-slot-row { gap: 6px; }
             .team-slot-row .slot-session-input { flex: 0 0 70px !important; font-size: 0.85rem; }
             .team-slot-row select { min-width: 0; font-size: 0.85rem; }
+            .team-slot-row:has(.slot-guest-input) { flex-wrap: wrap; }
+            .team-slot-row .slot-guest-input { flex: 1 1 100%; order: 5; }
             .music-search-box { padding: 8px; }
             .music-result { padding: 6px; gap: 8px; }
             .music-result img { width: 36px; height: 36px; }

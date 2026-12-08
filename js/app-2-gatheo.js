@@ -923,7 +923,7 @@
                     const teamPreview = (e.teamId && !isCustom) ? (() => {
                         const t = state.teams.find(t => t.id === e.teamId);
                         if (!t) return '';
-                        const mems = (t.members||[]).map(s => (memberMap[s.memberId]?.name||'').replace(/\s*\(.*?\)\s*$/,'')).filter(Boolean);
+                        const mems = (t.members||[]).map(s => (memberMap[s.memberId]?.name || (s.guest ? s.memberName : '') || '').replace(/\s*\(.*?\)\s*$/,'')).filter(Boolean);
                         return mems.length ? `<span style="font-size:0.7rem;color:var(--wds-gray-500);flex-shrink:0">${mems.slice(0,3).join('·')}${mems.length>3?'…':''}</span>` : '';
                     })() : '';
                     const customInputRow = isCustom ? `<div style="display:flex;margin:4px 0 6px 0">
@@ -1100,7 +1100,7 @@
                         start_time: entry.startTime.trim(), end_time: entry.endTime.trim() || null,
                         team_id: team ? team.id : null,
                         team_name: teamName || null,
-                        members: team ? (team.members||[]).map(s => ({ session: s.session, memberId: s.memberId, leader: !!s.leader, memberName: memberMap[s.memberId]?.name || (s.memberName||'') })) : [],
+                        members: team ? (team.members||[]).map(s => ({ session: s.session, memberId: s.memberId, leader: !!s.leader, memberName: memberMap[s.memberId]?.name || (s.memberName||''), ...(s.guest ? { guest: true } : {}) })) : [],
                         songs: team ? (team.songs||[]) : [], note: entry.note || null,
                         capacity: (() => { const n = parseInt(entry.capacity, 10); return n > 0 ? Math.min(n, 999) : null; })(),
                         team_capacity: (() => { const n = parseInt(entry.teamCapacity, 10); return n > 0 ? Math.min(n, 99) : null; })(),
@@ -1429,10 +1429,11 @@
                 const ordered = [...slots].sort((a, b) => (b.leader ? 1 : 0) - (a.leader ? 1 : 0)); // 팀장 먼저
                 const slotsHtml = ordered.map(s => {
                     const m = memberMap[s.memberId];
-                    const name = m ? m.name.replace(/\s*\(.*?\)\s*$/, '') : '?';
-                    return `<span class="team-slot${s.leader ? ' leader' : ''}" title="${s.leader ? '팀장' : ''}">${s.leader ? '👑 ' : ''}<strong>${escapeHtml(s.session || '')}</strong>${escapeHtml(name)}</span>`;
+                    const isGuest = !m && s.guest && s.memberName;
+                    const name = m ? m.name.replace(/\s*\(.*?\)\s*$/, '') : (isGuest ? s.memberName : '?');
+                    return `<span class="team-slot${s.leader ? ' leader' : ''}${isGuest ? ' guest' : ''}" title="${s.leader ? '팀장' : (isGuest ? '용병(멤버 아님)' : '')}">${s.leader ? '👑 ' : ''}<strong>${escapeHtml(s.session || '')}</strong>${escapeHtml(name)}${isGuest ? '<em>용병</em>' : ''}</span>`;
                 }).join('');
-                const avatars = ordered.slice(0, 5).map(s => _gtAvatarOf(memberMap[s.memberId])).join('');
+                const avatars = ordered.filter(s => memberMap[s.memberId]).slice(0, 5).map(s => _gtAvatarOf(memberMap[s.memberId])).join('');
                 return `<div class="team-card" id="team-${t.id}"${isPast ? ' style="opacity:0.78"' : ''}>
                     <div class="team-card-actions"><button type="button" class="team-more" onclick="gtTeamMenu('${t.id}')" aria-label="팀 관리">⋯</button></div>
                     <div class="team-name">${escapeHtml(t.name)}${isPast ? ' <span style="display:inline-block;vertical-align:middle;background:var(--wds-gray-100);border:1px solid var(--wds-gray-300);color:var(--wds-gray-500);font-size:0.68rem;font-weight:700;padding:2px 8px;border-radius:10px;margin-left:6px">종료</span>' : ''}</div>
@@ -1477,7 +1478,7 @@
             if (team) {
                 state.editingTeam = team;
                 state.editingSlots = (team.members && team.members.length > 0)
-                    ? team.members.map(s => ({ session: s.session || '', memberId: s.memberId || '', leader: !!s.leader }))
+                    ? team.members.map(s => ({ session: s.session || '', memberId: s.memberId || '', leader: !!s.leader, guest: !!s.guest, memberName: s.guest ? (s.memberName || '') : '' }))
                     : sessions.map(s => ({ session: s, memberId: '' }));
                 state.editingSongs = team.songs ? [...team.songs]
                     : (team.song_title ? [{ title: team.song_title, artist: team.song_artist || '', artwork: '' }] : []);
@@ -1987,12 +1988,14 @@
                     <input type="text" class="slot-session-input" value="${(slot.session || '').replace(/"/g,'&quot;')}" data-idx="${idx}" placeholder="세션" onchange="updateSlotSession(${idx}, this.value)">
                     <select onchange="updateSlotMember(${idx}, this.value)">
                         <option value="">-- 멤버 선택 --</option>
-                        ${members.map(m => `<option value="${m.id}" ${slot.memberId === m.id ? 'selected' : ''}>${m.name}${m.instruments ? ' (' + m.instruments + ')' : ''}</option>`).join('')}
+                        <option value="__guest" ${slot.guest ? 'selected' : ''}>용병 (이름 직접 입력)</option>
+                        ${members.map(m => `<option value="${m.id}" ${!slot.guest && slot.memberId === m.id ? 'selected' : ''}>${m.name}${m.instruments ? ' (' + m.instruments + ')' : ''}</option>`).join('')}
                     </select>
+                    ${slot.guest ? `<input type="text" class="slot-guest-input" maxlength="20" placeholder="용병 이름" value="${escapeHtml(slot.memberName || '')}" oninput="updateSlotGuestName(${idx}, this.value)">` : ''}
                     <label class="slot-leader" title="팀장으로 지정"><input type="radio" name="teamLeaderPick" ${slot.leader ? 'checked' : ''} onchange="setTeamLeader(${idx})"><span>👑</span></label>
                     <button type="button" class="slot-remove" onclick="removeTeamSlot(${idx})">×</button>
                 </div>
-            `).join('') + `<div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:2px">👑 를 눌러 팀장을 정하세요 (한 명)</div>`;
+            `).join('') + `<div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:2px">👑 를 눌러 팀장을 정하세요 (한 명) · 멤버가 아닌 사람은 「용병」을 골라 이름을 적어요(참여 횟수에는 안 들어가요)</div>`;
         }
         // 팀장(2026-10-16): 슬롯 객체의 leader=true 한 명 — teams.members JSON 안에 저장(컬럼 추가 없음)
         function setTeamLeader(idx) { state.editingSlots.forEach((sl, i) => { sl.leader = i === idx; }); }
@@ -2003,8 +2006,18 @@
         }
 
         function updateSlotMember(idx, value) {
-            if (state.editingSlots[idx]) state.editingSlots[idx].memberId = value;
+            const sl = state.editingSlots[idx];
+            if (!sl) return;
+            // 용병(2026-12-08): 멤버가 아닌 사람 — memberId 없이 이름만(teams.members JSON 의 guest:true + memberName). 참여 횟수·팀 신청은 memberId 기준이라 자동으로 빠진다.
+            const wasGuest = !!sl.guest;
+            sl.guest = value === '__guest';
+            sl.memberId = sl.guest ? '' : value;
+            if (sl.guest !== wasGuest) {
+                renderTeamSlots();
+                if (sl.guest) { const el = document.querySelectorAll('#teamSlots .team-slot-row')[idx]; const inp = el && el.querySelector('.slot-guest-input'); if (inp) inp.focus(); }
+            }
         }
+        function updateSlotGuestName(idx, value) { if (state.editingSlots[idx]) state.editingSlots[idx].memberName = value; }
 
         function addTeamSlot() {
             state.editingSlots.push({ session: '', memberId: '' });
@@ -2022,7 +2035,11 @@
             const startDate = document.getElementById('teamStartDate').value || null;
             const endDate = document.getElementById('teamEndDate').value || null;
 
-            const slots = state.editingSlots.filter(s => s.session && s.memberId).map(s => ({ session: s.session, memberId: s.memberId, leader: !!s.leader }));
+            const gName = (s) => String(s.memberName || '').trim().slice(0, 20);
+            if (state.editingSlots.some(s => s.guest && s.session && !gName(s))) { showToast('용병 이름을 적어주세요.'); return; }
+            const slots = state.editingSlots.filter(s => s.session && (s.guest ? gName(s) : s.memberId))
+                .map(s => s.guest ? { session: s.session, memberId: null, memberName: gName(s), guest: true, leader: !!s.leader }
+                                  : { session: s.session, memberId: s.memberId, leader: !!s.leader });
             if (slots.filter(s => s.leader).length > 1) slots.forEach((s, i) => { if (i !== slots.findIndex(x => x.leader)) s.leader = false; }); // 팀장은 한 명
             const songs = state.editingSongs.length > 0 ? state.editingSongs : null;
             const firstSong = songs ? songs[0] : null;
