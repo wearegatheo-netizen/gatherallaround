@@ -174,6 +174,17 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     r = await db({}, 'time_blocks', [['delete'], ['eq', 'reason', '[고정팀] 반도'], ['eq', 'start_date', d]]); ok('다른 차단은 익명 삭제 불가', !!r.error);
 
     // 공간 대관
+    { // 새 대관 접수 → 서버가 운영 총괄 푸시(2026-12-09)
+        const realF = globalThis.fetch; const sentP = [];
+        globalThis.fetch = async (url, opts = {}) => { if (String(url) === 'https://site.test/notify-admins') { sentP.push(JSON.parse(opts.body)); return new Response('{"ok":true}', { status: 200 }); } return realF(url, opts); };
+        canned = {};
+        const row = { name: '김대관', phone: '010-1111-2222', purpose: '합주', how_found: '검색', date: future(10), start_time: '10:00', end_time: '12:00', headcount: 5, booking_code: 'ABC234' };
+        const [, pb] = await handle(env, { action: 'db', table: 'performance_bookings', calls: [['insert', row], ['select', 'id,booking_code'], ['single']] }, { origin: 'https://site.test' });
+        ok('대관 접수: 서버가 운영 총괄 푸시', !pb.error && sentP.length === 1 && sentP[0].title === '🎭 공간 대관 신청' && /김대관 · .* 10:00~13:00/.test(sentP[0].body) && sentP[0].roles[0] === '운영 총괄', JSON.stringify([pb.error, sentP]));
+        await handle(env, { action: 'db', table: 'performance_bookings', calls: [['update', { status: 'expired' }], ['eq', 'status', 'pending']] }, { origin: 'https://site.test' });
+        ok('접수가 아닌 요청엔 푸시 없음', sentP.length === 1);
+        globalThis.fetch = realF;
+    }
     r = await db({}, 'performance_bookings', [['select', '*']]); ok('익명 대관 명단 거부', !!r.error && !log.length);
     r = await db(lead, 'performance_bookings', [['select', '*']]); ok('총괄 대관 명단 거부(운영 총괄만)', !!r.error);
     r = await db(sup, 'performance_bookings', [['select', '*'], ['order', 'created_at', { ascending: false }]]); ok('운영 총괄 대관 명단', !r.error);

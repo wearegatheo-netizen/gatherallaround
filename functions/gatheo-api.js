@@ -570,6 +570,14 @@ const maskEmail = (email) => {
     return masked + '@' + (domain || '');
 };
 
+async function perfNewPush(body, meta) {
+    const origin = String((meta && meta.origin) || ''); if (!origin) return;
+    const ins = (Array.isArray(body.calls) ? body.calls : []).find(c => Array.isArray(c) && c[0] === 'insert'); if (!ins) return;
+    const row = Array.isArray(ins[1]) ? ins[1][0] : ins[1]; if (!row || !row.date || !row.start_time) return;
+    const endI = TIMES.indexOf(String(row.end_time || '').slice(0, 5));
+    const text = `${String(row.name || '').slice(0, 30)} · ${row.date} ${row.start_time}~${TIMES[endI + 1] || '23:00'}${/관람객 미정/.test(String(row.purpose || '')) ? ' · 관람객 미정' : ''}`;
+    await fetch(`${origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '🎭 공간 대관 신청', body: text, roles: ['운영 총괄'] }) });
+}
 export async function handle(env, body, meta = {}) {
     const action = String(body.action || '');
     if (action === 'ping') return [200, { ok: true }];
@@ -899,7 +907,13 @@ export async function handle(env, body, meta = {}) {
         return [200, { ok: true, rows, more: rows.length === BACKUP_PAGE }];
     }
 
-    if (action === 'db') return [200, await dbAction(env, actors, body)];
+    if (action === 'db') {
+        const out = await dbAction(env, actors, body);
+        // 새 공간 대관 접수 → 운영 총괄 푸시를 **서버가** 보낸다(2026-12-09). 종전엔 접수한 방문자의 브라우저가 /notify-admins 를 불렀는데,
+        // 방문자 쪽(인앱 브라우저·광고 차단 등)에서 그 요청이 안 나가면 알림이 통째로 빠졌다. 접수 저장과 같은 요청 안에서 보내면 빠질 수 없다.
+        if (body.table === 'performance_bookings' && out && !out.error && out.data) await perfNewPush(body, meta).catch(() => {});
+        return [200, out];
+    }
     return [400, { ok: false, error: 'bad_action', message: '지원하지 않는 요청입니다.' }];
 }
 

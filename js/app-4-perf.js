@@ -750,7 +750,8 @@
                 if (insErr || !inserted) { showErr('신청 중 오류가 발생했습니다: ' + (insErr ? insErr.message : '')); return; }
                 _perfState.lastBookingCode = inserted.booking_code || null;
                 gaaTrack('perf_submit', {}, String(inserted.id || Date.now()));
-                sendAdminPush('🎭 공간 대관 신청', `${name} · ${selectedDate} ${TIMES[startSlot]}~${TIMES[endSlot+1]||'23:00'}${_perfState.audienceTbd ? ' · 관람객 미정' : ''}`).catch(() => {});
+                // 접수 알림 푸시는 서버(/gatheo-api)가 저장과 함께 보낸다(2026-12-09) — 서버 함수가 없는 환경에서만 여기서
+                if (_gwDown) sendAdminPush('🎭 공간 대관 신청', `${name} · ${selectedDate} ${TIMES[startSlot]}~${TIMES[endSlot+1]||'23:00'}${_perfState.audienceTbd ? ' · 관람객 미정' : ''}`).catch(() => {});
                 // 접수 확인 문자 fire-and-forget — 실제 접수 건 대조·1회 발송 보장은 /send-sms가 서비스 롤로 수행
                 if (inserted && inserted.id) {
                     fetch('/send-sms', {
