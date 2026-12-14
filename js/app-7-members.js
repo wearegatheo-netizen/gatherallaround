@@ -337,7 +337,7 @@
 
         function getCurrentUserProfileId() {
             if (!state.user) return null;
-            const me = (state.cachedMembers || []).find(m => m.kakao_id === state.user.kakaoId || m.email === state.user.email);
+            const me = _gtMe();
             return me ? me.id : null;
         }
 

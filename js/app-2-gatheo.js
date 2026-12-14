@@ -674,7 +674,7 @@
                 return { ...r, rank };
             });
             const maxCount = rows.length ? Math.max(...rows.map(r => r.count), 1) : 1;
-            const myMember = state.user ? approved.find(m => m.kakao_id === state.user.kakaoId || m.email === state.user.email) : null;
+            const myMember = state.user ? approved.find(m => m.kakao_id === state.user.kakaoId || (state.user.profileId && m.id === state.user.profileId) || (!!state.user.email && m.email === state.user.email)) : null;
             const myId = myMember ? myMember.id : null;
 
             const renderRow = ({ m, count, rank }) => {
@@ -813,7 +813,7 @@
 
         window.toggleScheduleAttendance = async function(date) {
             if (!state.user) { showToast('로그인이 필요합니다.'); return; }
-            const me = (state.cachedMembers || []).find(m => m.kakao_id === state.user.kakaoId || m.email === state.user.email);
+            const me = _gtMe();
             if (!me) { showToast('승인된 멤버만 참여 신청할 수 있어요.'); return; }
             if (date < new Date().toLocaleDateString('en-CA')) { showToast('지난 일정은 참여 신청·취소할 수 없어요.'); return; }
             const attendees = (state.scheduleAttendees || {})[date] || [];
@@ -838,7 +838,7 @@
 
         window.toggleGroupAttendance = async function(date, groupName) {
             if (!state.user) { showToast('승인된 멤버만 참여 신청할 수 있어요.'); return; }
-            const me = (state.cachedMembers || []).find(m => m.kakao_id === state.user.kakaoId || m.email === state.user.email);
+            const me = _gtMe();
             if (!me) { showToast('승인된 멤버만 참여 신청할 수 있어요.'); return; }
             if (date < new Date().toLocaleDateString('en-CA')) { showToast('지난 일정은 참여 신청·취소할 수 없어요.'); return; }
             const grpAttendees = ((state.scheduleGroupAttendees || {})[date] || {})[groupName] || [];
@@ -860,7 +860,7 @@
 
         window.toggleSlotAttendance = async function(date, gn, startTime) {
             if (!state.user) { showToast('로그인이 필요합니다.'); return; }
-            const me = (state.cachedMembers || []).find(m => m.kakao_id === state.user.kakaoId || m.email === state.user.email);
+            const me = _gtMe();
             if (!me) { showToast('승인된 멤버만 참여 신청할 수 있어요.'); return; }
             if (date < new Date().toLocaleDateString('en-CA')) { showToast('지난 일정은 참여 신청·취소할 수 없어요.'); return; }
             const key = slotAttKey(gn, startTime);
@@ -1210,7 +1210,7 @@
             const sortedDates = Object.keys(dateMap).sort(showPast ? (a,b)=>b.localeCompare(a) : undefined);
             const fmtDate = (d) => { const p=d.split('-'),dn={0:'일',1:'월',2:'화',3:'수',4:'목',5:'금',6:'토'}; return `${parseInt(p[1])}월 ${parseInt(p[2])}일 (${dn[new Date(d).getDay()]})`; };
 
-            const myMember = state.user ? (state.cachedMembers || []).find(m => m.kakao_id === state.user.kakaoId || m.email === state.user.email) : null;
+            const myMember = state.user ? _gtMe() : null;
             const myId = myMember ? myMember.id : null;
             const myTeams = _myActiveTeams(myId); // 팀으로 신청 버튼 노출 여부(2026-11-03)
             if (opts.quick) { if (!sortedDates.every(d => state._attLoaded && state._attLoaded.has(d))) return false; } // 참석자 미수신 날짜가 있으면 빠른 그리기 포기
@@ -1605,13 +1605,13 @@
                 : (mt.songs ? [{ title: mt.songs, artist: '', artwork: '' }] : []);
             // 기존 genre(string) → genres(array) 마이그레이션
             const rawGenres = Array.isArray(mt.genres) ? mt.genres
-                : (mt.genre ? mt.genre.split(',').map(s => s.trim()).filter(Boolean) : []);
+                : (mt.genre ? String(mt.genre).split(',').map(s => s.trim()).filter(Boolean) : []);
             // BUGS_GENRES 목록에 없는 값은 버림 (오염된 프로필 데이터 방어)
             const validSet = new Set(BUGS_GENRES.flatMap(g => g.items));
             const genres = rawGenres.filter(g => validSet.has(g));
             state.mtEdits[cid] = {
                 genres,
-                artists: mt.artists ? mt.artists.split(',').map(s => s.trim()).filter(Boolean) : [],
+                artists: Array.isArray(mt.artists) ? mt.artists.map(s => String(s).trim()).filter(Boolean) : (mt.artists ? String(mt.artists).split(',').map(s => s.trim()).filter(Boolean) : []),
                 songs
             };
         }

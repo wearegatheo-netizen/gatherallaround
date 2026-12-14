@@ -183,6 +183,13 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
         ok('대관 접수: 서버가 운영 총괄 푸시', !pb.error && sentP.length === 1 && sentP[0].title === '🎭 공간 대관 신청' && /김대관 · .* 10:00~13:00/.test(sentP[0].body) && sentP[0].roles[0] === '운영 총괄', JSON.stringify([pb.error, sentP]));
         await handle(env, { action: 'db', table: 'performance_bookings', calls: [['update', { status: 'expired' }], ['eq', 'status', 'pending']] }, { origin: 'https://site.test' });
         ok('접수가 아닌 요청엔 푸시 없음', sentP.length === 1);
+        // 2026-12-14 QA: 서버도 3시간 미만·휴대폰 아닌 번호·인원 범위 밖을 거절
+        const pbIns = (over) => db({}, 'performance_bookings', [['insert', { ...row, ...over }], ['select', 'id,booking_code'], ['single']]);
+        let q = await pbIns({ end_time: '11:00' }); ok('대관 2시간은 거절(최소 3시간)', !!q.error && /3시간/.test(q.error.message));
+        q = await pbIns({ phone: '02-123-4567' }); ok('대관: 휴대폰이 아닌 번호 거절', !!q.error && /휴대폰/.test(q.error.message));
+        q = await pbIns({ headcount: 99 }); ok('대관: 인원 범위 밖 거절', !!q.error && /인원/.test(q.error.message));
+        q = await pbIns({ date: future(0), start_time: '08:00', end_time: '10:00' }); ok('대관: 오늘 지난 시간(또는 3시간 미만) 거절', !!q.error);
+        q = await pbIns({}); ok('대관: 정상 접수는 통과', !q.error);
         globalThis.fetch = realF;
     }
     r = await db({}, 'performance_bookings', [['select', '*']]); ok('익명 대관 명단 거부', !!r.error && !log.length);

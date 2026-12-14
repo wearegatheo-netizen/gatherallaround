@@ -428,6 +428,12 @@
   **출입 번호·담당자 연락처는 합주팀과 같은 표 `band_settings`** — 카카오 멤버는 DB 입장에서 anon 이라 직접 못 읽으므로 서버 `/gatheo-api` **`space_info`**(승인된 게더링 멤버·sup 읽기, 정해진 4개 키만, 표 없으면 `missing`) / **`space_info_save {settings}`**(운영 총괄만, upsert `on_conflict=key`, 표 없으면 409 `no_table` + SQL 파일 안내). 합주팀 계정은 이 경로가 아니라 종전 RLS 직접 조회.
   화면: `gtSpaceLoad()`(탭을 열 때마다, `state.spaceInfo`/`spaceInfoMissing`) → `gtSpaceApply()`, 운영 총괄(`isSuper()`)에게만 기본 정보 카드 안 입력 칸 `#gtSpaceAdmin`(`gs-<key>` 4칸 `.gt-space-grid` + [저장]=`gtSpaceSave`, 결과 `#gtSpaceAdminResult`) — 여기서 저장해도 합주팀 안내에 같이 반영(반대도). 로그아웃(`logoutUI`)이 `state.spaceInfo` 를 비운다. 서버 함수가 없는 환경은 「운영팀이 따로 안내드립니다」.
   테스트 `tests/gatheo-api-unit.mjs`(191, 4e절)·`tests/ui-gatheo-gw.js`(62, 13절 — 소스에 번호가 없는지도 검사).
+- **대관·게더링 세부 QA(2026-12-14, scratchpad `qa3/perf.js`·`qa3/gatheo.js` — 가짜 supabase 로 접수→조회→취소→관리자, 멤버·운영 총괄 두 역할의 모든 탭을 390/820/1100px·다크로 돌며 pageerror·넘침·`undefined` 글자·작은 버튼 수집)**: 고친 것 —
+  ① **대관: 오늘 이미 시작한 시간을 고를 수 있었다**(지난 날짜만 막음) → `_perfSlotPast(dateStr, idx)` 를 주간 칸·시간 칩·`perfWeekSlotClick`·제출이 본다. 서버(`POLICY.performance_bookings` insert)도 오늘 지난 시각·**3시간 미만(`PERF_MIN_SLOTS`)·인원 1~30 밖**을 거절(종전엔 화면만 검사).
+  ② **대관 연락처는 휴대폰 번호만**(`^01[016789]\d{7,8}$`, 화면 인라인 오류 + 서버) — 종전 서버는 숫자 9자리 이상이면 통과라 문자가 못 가는 번호·조회(10자리 이상 필요)가 안 되는 번호로 접수됐다.
+  ③ **이용일이 지난 예약은 고객 취소 불가**(조회 카드에 버튼 없음 + 서버 `perf_cancel` 이 `past` 로 거절). ④ **고객 취소 푸시도 서버가**(`perf_cancel` 안에서 `/notify-admins`, 접수 푸시와 같은 이유 — 화면은 `_gwDown` 일 때만). ⑤ 「알게 된 경로 › 기타」 입력값 escape + 상태 보존.
+  ⑥ 음악 취향 편집 `initMtEdit` 가 `artists` 배열·숫자도 받는다(문자열만 가정 → 마이 › 수정이 통째로 죽을 수 있었음). ⑦ 「나」 찾기를 `_gtMe()` 로 통일 — 종전 `m.kakao_id === … || m.email === state.user.email` 은 두 email 이 모두 비면(`undefined === undefined`) **첫 멤버를 나로 잡을 수 있었다**(운영 자료는 null/undefined 라 안 걸렸지만 칸 구성이 바뀌면 남이 예약 참여 멤버로 자동 추가됨).
+  ⑧ 관리자 멤버현황 `.stat-card` 가 긴 이름에 폭을 넘던 것(`min-width:0; overflow-wrap:anywhere`). 확인된 정상: 대관 요금(평일/주말·5인 초과 1회 가산)·입금 대기 겹침 거절·4시간 지난 대기 시간 재예약·이중 제출 방지·조회(소문자·하이픈 없음)·게더링 예약 겹침/차단/2개월/5분 제한·일정표 신청 기간·게시판 글의 스크립트 미실행. 남긴 것: 게시판 좋아요는 브라우저 저장소 기준(기기를 바꾸면 한 번 더 누를 수 있음). 테스트 `tests/gatheo-api-unit.mjs`(233).
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.

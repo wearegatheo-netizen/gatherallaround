@@ -1156,7 +1156,7 @@
         .stat-grid.stat-grid-compact .stat-card { padding: 8px 10px; }
         .stat-grid.stat-grid-compact .stat-label { font-size: 0.7rem; margin-bottom: 2px; }
         .stat-grid.stat-grid-compact .stat-value { font-size: 1.05rem; }
-        .stat-card { background: var(--wds-gray-100); border-radius: var(--wds-radius-m); padding: 12px 14px; }
+        .stat-card { background: var(--wds-gray-100); border-radius: var(--wds-radius-m); padding: 12px 14px; min-width: 0; overflow-wrap: anywhere; }
         .stat-label { font-size: 0.78rem; color: var(--wds-gray-700); margin-bottom: 4px; }
         .stat-value { font-size: 1.4rem; font-weight: 700; color: var(--wds-black); }
         .stat-names { font-size: 0.72rem; color: var(--wds-gray-700); margin-top: 6px; line-height: 1.4; max-height: 96px; overflow-y: auto; word-break: keep-all; }

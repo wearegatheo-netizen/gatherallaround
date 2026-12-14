@@ -1409,7 +1409,7 @@
                 }
             }
             if (wasUnselected && state.startTime && state.user) {
-                const me = (state.cachedMembers || []).find(m => m.kakao_id === state.user.kakaoId || m.email === state.user.email);
+                const me = _gtMe();
                 if (me && !state.participantIds.includes(me.id)) state.participantIds = [me.id];
             }
             const scrollY = window.scrollY;
@@ -1493,8 +1493,7 @@
             // 시간을 고르면 본인이 자동으로 담기므로(위 slot 선택 로직), 아무도 더 추가하지
             // 않으면 '혼자 예약'이 된다. 실수인 경우가 많아 제출 전에 한 번 확인받는다.
             if (hasMembers && state.participantIds.length === 1 && !etcFinal) {
-                const me = (state.cachedMembers || []).find(m =>
-                    m.kakao_id === (state.user && state.user.kakaoId) || m.email === (state.user && state.user.email));
+                const me = _gtMe();
                 if (me && state.participantIds[0] === me.id) {
                     const ok = confirm('참여 멤버가 본인 한 명뿐입니다.\n다른 참여 멤버를 추가하지 않고 이대로 예약할까요?\n\n(참여 멤버는 참여 횟수 집계에 반영됩니다)');
                     if (!ok) return;

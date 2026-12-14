@@ -84,6 +84,8 @@ const enc = encodeURIComponent;
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
 const subset = (keys, allowed) => keys.every(k => allowed.includes(k));
 const kstToday = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+const kstHourNow = () => new Date(Date.now() + 9 * 3600 * 1000).getUTCHours();
+const PERF_MIN_SLOTS = 3;
 
 // ───────── 세션 토큰 (HMAC-SHA256, 키는 service role 키에서 파생 — 새 환경변수 없음) ─────────
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -450,7 +452,11 @@ export const POLICY = {
             const v = {}; for (const k of PERF_INSERT_COLS) if (k in rows[0]) v[k] = rows[0][k];
             const s = TIMES.indexOf(String(v.start_time)), e = TIMES.indexOf(String(v.end_time));
             if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.date)) || s < 0 || e < s || String(v.date) < kstToday()) return deny('날짜·시간이 올바르지 않습니다.', 'BAD_REQUEST');
-            if (!String(v.name || '').trim() || digits(v.phone).length < 9) return deny('이름과 연락처를 확인해주세요.', 'BAD_REQUEST');
+            // 2026-12-14 QA: 오늘 이미 시작 시각이 지난 시간·3시간 미만·인원 범위 밖·휴대폰이 아닌 번호(접수·안내 문자가 못 감, 9자리는 조회도 안 됨)를 화면만 막고 있었다
+            if (String(v.date) === kstToday() && Number(String(v.start_time).slice(0, 2)) <= kstHourNow()) return deny('이미 지난 시간은 예약할 수 없습니다.', 'BAD_REQUEST');
+            if (e - s + 1 < PERF_MIN_SLOTS) return deny(`최소 ${PERF_MIN_SLOTS}시간 이상 선택해주세요.`, 'BAD_REQUEST');
+            if (v.headcount != null && !(Number(v.headcount) >= 1 && Number(v.headcount) <= 30)) return deny('인원을 확인해주세요.', 'BAD_REQUEST');
+            if (!String(v.name || '').trim() || !/^01[016789]\d{7,8}$/.test(digits(v.phone))) return deny('이름과 휴대폰 번호를 확인해주세요.', 'BAD_REQUEST');
             if (await slotTaken(env, v.date, v.start_time, v.end_time) === true) return deny(SLOT_TAKEN_MSG, 'SLOT_TAKEN');
             spec.values = Array.isArray(spec.values) ? [v] : v;
             if (spec.select && !subset(spec.select.replace(/\s+/g, '').split(','), ['id', 'booking_code'])) spec.select = 'id,booking_code';
@@ -609,11 +615,14 @@ export async function handle(env, body, meta = {}) {
         const b = ((await r.json().catch(() => [])) || [])[0];
         if (!b || digits(b.phone) !== phone) return [200, { ok: true, booking: null }]; // 불일치 시 존재 여부도 알리지 않는다
         if (action === 'perf_lookup') return [200, { ok: true, booking: b }];
+        if (String(b.date) < kstToday()) return [200, { ok: false, error: 'past', message: '이용일이 지난 예약은 취소할 수 없습니다.' }];
         const u = await sbFetch(env, `performance_bookings?id=eq.${b.id}&status=in.(pending,approved)&select=id`, {
             method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'cancelled' }) });
         if (!u.ok) return [500, { ok: false, error: 'db', message: '취소 중 오류가 발생했습니다.' }];
         const done = (await u.json().catch(() => [])) || [];
         if (done.length) try { await perfCheckoutSync(env, await loadPerfBooking(env, b.id)); } catch (_) {} // 걸어 둔 퇴실 문자 예약 취소
+        // 고객 취소 푸시도 서버가(2026-12-14) — 접수 푸시와 같은 이유(방문자 브라우저의 요청은 빠질 수 있다)
+        if (done.length && meta && meta.origin) { const ei = TIMES.indexOf(String(b.end_time).slice(0, 5)); await fetch(`${meta.origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '🚫 공간 대관 고객 취소', body: `${String(b.name || '').slice(0, 30)} · ${b.date} ${b.start_time}~${TIMES[ei + 1] || '23:00'}${b.status === 'approved' ? ' (확정 건)' : ''}`, roles: ['운영 총괄'] }) }).catch(() => {}); }
         return [200, { ok: true, cancelled: done.length > 0 }];
     }
 

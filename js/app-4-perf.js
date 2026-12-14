@@ -422,7 +422,7 @@
                     if (i === 0) s.classList.add('week-sun');
                     if (i === 6) s.classList.add('week-sat');
                     if (d.getTime() === today.getTime()) s.classList.add('week-today');
-                    const isPast = d < today;
+                    const isPast = d < today || _perfSlotPast(dateStr, idx);
                     const inSlot = c => { const cs = TIMES.indexOf(c.start_time), ce = TIMES.indexOf(c.end_time); return idx >= cs && idx <= ce; };
                     const allowBlocked = _calAllowBlocked();
                     const conflicted = (allowBlocked ? getHardConflicts(dateStr) : getDateConflicts(dateStr)).some(inSlot);
@@ -458,8 +458,14 @@
             container.appendChild(help);
         }
 
+        // 오늘의 이미 시작한 시간(2026-12-14 QA — 지난 날짜만 막고 오늘 지난 시간은 고를 수 있었다)
+        function _perfSlotPast(dateStr, idx) {
+            const now = new Date();
+            return dateStr === now.toLocaleDateString('en-CA') && Number(String(TIMES[idx]).slice(0, 2)) <= now.getHours();
+        }
         function perfWeekSlotClick(dateStr, idx) {
             const st = _cs(), min = _calMin();
+            if (_perfSlotPast(dateStr, idx)) { showToast('이미 지난 시간은 고를 수 없어요.'); return; }
             const rerender = () => { const sy = window.scrollY; renderPerfCal(); window.scrollTo({ top: sy }); _calChanged(); };
             // 새 시작 선택: 다른 날짜, 시작 미선택, 또는 이미 완성된 범위에서 더 앞 슬롯 클릭
             if (st.selectedDate !== dateStr || st.startSlot === null || idx < st.startSlot) {
@@ -532,7 +538,7 @@
                     return idx >= cs && idx <= ce;
                 });
                 const { startSlot, endSlot } = _cs();
-                if (isConflict) {
+                if (isConflict || _perfSlotPast(dateStr, idx)) {
                     slot.classList.add('unavailable');
                     slot.innerHTML = `<div style="font-size:0.78rem">${time}</div><div style="font-size:0.64rem">예약불가</div>`;
                 } else if (startSlot !== null && endSlot === null && idx > startSlot && idx - startSlot + 1 < _calMin()) {
@@ -619,7 +625,7 @@
                     <label class="perf-form-label">공간을 알게 된 경로 *</label>
                     <div class="perf-how-found-opts" id="perfHowFoundChips">${chips}</div>
                     <input type="text" class="perf-form-input" id="perfHowFoundOther" placeholder="직접 입력"
-                        style="margin-top:8px;display:${_perfState.howFound==='기타'?'block':'none'}" value="${_perfState.howFoundOther||''}">
+                        style="margin-top:8px;display:${_perfState.howFound==='기타'?'block':'none'}" value="${escapeHtml(_perfState.howFoundOther||'')}" oninput="_perfState.howFoundOther=this.value">
                 </div>
                 <div class="perf-form-group" style="background:var(--wds-gray-100);border:1px solid var(--wds-gray-300);border-radius:10px;padding:12px 14px">
                     <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:0.86rem;font-weight:600;color:var(--wds-black);line-height:1.5">
@@ -703,6 +709,8 @@
             if (howFound === '기타') howFound = document.getElementById('perfHowFoundOther')?.value.trim() || '기타';
             if (!name) { showErr('이름을 입력해주세요.'); return; }
             if (!phone) { showErr('연락처를 입력해주세요.'); return; }
+            if (!/^01[016789]\d{7,8}$/.test(phone.replace(/\D/g, ''))) { showErr('휴대폰 번호를 정확히 입력해주세요. (접수·안내 문자를 받을 번호)'); return; }
+            if (_perfSlotPast(_perfState.selectedDate, _perfState.startSlot)) { showErr('선택한 시작 시간이 이미 지났습니다. 시간을 다시 골라주세요.'); return; }
             if (!purpose) { showErr('사용 목적을 입력해주세요.'); return; }
             if (!howFound) { showErr('공간을 알게 된 경로를 선택해주세요.'); return; }
             if (!_perfState.privacyAgree) { showErr('개인정보 수집·이용에 동의해주세요.'); return; }
@@ -900,7 +908,7 @@
                     + `남은 확정 기한은 약 <strong>${leftH > 0 ? leftH + '시간 ' : ''}${leftM}분</strong>이며, 기한 내 확정되지 않으면 자동 취소됩니다.`;
             }
             // 본인 취소: 입금 대기·확정 건만 (만료·거절·취소 건은 불가)
-            const canCancel = !expired && (b.status === 'pending' || b.status === 'approved');
+            const canCancel = !expired && (b.status === 'pending' || b.status === 'approved') && String(b.date) >= new Date().toLocaleDateString('en-CA'); // 이용일이 지난 예약은 취소 불가
             return `<div style="margin-top:18px;border:1px solid var(--wds-gray-300);border-radius:14px;padding:16px;background:var(--wds-white)">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <span style="background:${chip[1]};color:${chip[2]};font-size:0.78rem;font-weight:700;padding:4px 11px;border-radius:12px">${chip[0]}</span>
@@ -937,7 +945,7 @@
             if (error) { showToast('취소 중 오류가 발생했습니다: ' + error.message); return; }
             if (!data || !data.length) { showToast('이미 처리된 예약입니다. 다시 조회해주세요.'); lookupPerfBooking(); return; }
             if (srv.down) _perfGuideSms(id, 'perf_sync'); // 서버 경유 취소는 서버가 직접 정리
-            sendAdminPush('🚫 공간 대관 고객 취소', `${b.name || ''} · ${b.date} ${b.start_time}~${TIMES[TIMES.indexOf(b.end_time) + 1] || '23:00'}${b.status === 'approved' ? ' (확정 건)' : ''}`).catch(() => {});
+            if (srv.down) sendAdminPush('🚫 공간 대관 고객 취소', `${b.name || ''} · ${b.date} ${b.start_time}~${TIMES[TIMES.indexOf(b.end_time) + 1] || '23:00'}${b.status === 'approved' ? ' (확정 건)' : ''}`).catch(() => {});
             showToast('예약이 취소되었습니다.');
             lookupPerfBooking(); // 폼에 남아 있는 입력값으로 재조회 → 카드 갱신
         }
