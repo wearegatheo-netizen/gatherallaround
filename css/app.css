@@ -2367,3 +2367,14 @@
         .perf-sms-test summary { cursor: pointer; font-weight: 700; min-height: 32px; display: flex; align-items: center; }
         .perf-sms-test p { margin: 4px 0 8px; line-height: 1.6; }
         .perf-sms-test-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+
+        /* ── 누르는 영역 최소 28px(2026-12-15 QA 후속) — 이유 없이 작던 버튼·링크 ── */
+        .slot-leader { min-width: 28px; min-height: 28px; justify-content: center; }
+        .slot-remove { min-width: 30px; min-height: 28px; }
+        .song-chip-remove { min-width: 28px; min-height: 28px; }
+        .mt-genre-chip { min-height: 28px; }
+        .mt-sel-chip button { width: 28px; height: 28px; }
+        .docs-card-title { min-height: 28px; }
+        .comment-delete-btn { min-height: 28px; min-width: 28px; }
+        .admin-member-side select { min-height: 28px; }
+        .perf-admin-card-info a, .admin-perf-pending-note a, .gt-tap-inline { display: inline-block; padding: 7px 2px; margin: -4px 0; min-height: 28px; box-sizing: border-box; }

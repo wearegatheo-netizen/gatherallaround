@@ -628,7 +628,7 @@
                         style="margin-top:8px;display:${_perfState.howFound==='기타'?'block':'none'}" value="${escapeHtml(_perfState.howFoundOther||'')}" oninput="_perfState.howFoundOther=this.value">
                 </div>
                 <div class="perf-form-group" style="background:var(--wds-gray-100);border:1px solid var(--wds-gray-300);border-radius:10px;padding:12px 14px">
-                    <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:0.86rem;font-weight:600;color:var(--wds-black);line-height:1.5">
+                    <label style="display:flex;align-items:flex-start;gap:9px;min-height:28px;cursor:pointer;font-size:0.86rem;font-weight:600;color:var(--wds-black);line-height:1.5">
                         <input type="checkbox" id="perfAudienceTbd" ${_perfState.audienceTbd ? 'checked' : ''}
                             onchange="toggleAudienceTbd(this.checked)"
                             style="width:18px;height:18px;margin-top:1px;flex:none;cursor:pointer">
@@ -637,7 +637,7 @@
                     <div style="font-size:0.78rem;color:var(--wds-gray-700);margin-top:6px;padding-left:27px;line-height:1.55">당일 관람객을 포함한 최종 인원을 산정하여, 초과 인원(1인당 +5,000원)은 현장에서 추가 결제됩니다.</div>
                 </div>
                 <div class="perf-form-group" style="background:var(--wds-gray-100);border:1px solid var(--wds-gray-300);border-radius:10px;padding:12px 14px">
-                    <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:0.86rem;font-weight:600;color:var(--wds-black);line-height:1.5">
+                    <label style="display:flex;align-items:flex-start;gap:9px;min-height:28px;cursor:pointer;font-size:0.86rem;font-weight:600;color:var(--wds-black);line-height:1.5">
                         <input type="checkbox" id="perfPrivacyAgree" ${_perfState.privacyAgree ? 'checked' : ''}
                             onchange="_perfState.privacyAgree=this.checked"
                             style="width:18px;height:18px;margin-top:1px;flex:none;cursor:pointer">
@@ -810,7 +810,7 @@
                     <div style="margin-top:12px;padding:10px 14px;background:#FEF3C7;border-radius:10px;font-size:0.8rem;color:#92400E;font-weight:600;line-height:1.55;text-align:left">⏰ 신청 후 4시간 안에 입금 확인(예약 확정)이 되지 않으면 예약이 자동 취소됩니다.</div>
                     <button class="gaa-btn gaa-btn-block gaa-btn-primary" style="margin-top:16px" onclick="renderPerfLookup(${code ? `'${code}'` : ''})">예약 상태 조회</button>
                     <button class="gaa-btn gaa-btn-block gaa-btn-secondary" style="margin-top:10px" onclick="showPortal()">처음으로</button>
-                    <a href="tel:01051091042" style="display:inline-block;margin-top:14px;font-size:0.82rem;color:var(--wds-gray-500);text-decoration:none">문의 · 010-5109-1042 (최경수)</a>
+                    <a href="tel:01051091042" style="display:inline-block;margin-top:8px;padding:6px 4px;font-size:0.82rem;color:var(--wds-gray-500);text-decoration:none">문의 · 010-5109-1042 (최경수)</a>
                 </div>`;
         }
 
@@ -1221,8 +1221,8 @@
                         <span style="font-size:0.8rem;color:var(--wds-gray-700)">명</span>
                         <span id="pe-fee-${id}" style="font-size:0.8rem;font-weight:700;color:var(--wds-primary);margin-left:6px"></span>
                     </div>
-                    ${hasTbd ? `<label style="display:flex;align-items:center;gap:7px;font-size:0.8rem;color:var(--wds-gray-700);cursor:pointer">
-                        <input type="checkbox" id="pe-cleartbd-${id}" style="width:16px;height:16px;cursor:pointer">
+                    ${hasTbd ? `<label style="min-height:28px;display:flex;align-items:center;gap:7px;font-size:0.8rem;color:var(--wds-gray-700);cursor:pointer">
+                        <input type="checkbox" id="pe-cleartbd-${id}" style="width:18px;height:18px;cursor:pointer">
                         최종 인원 확정 — '관람객 미정' 표시 제거</label>` : ''}
                     <div style="display:flex;gap:6px">
                         <button class="gaa-btn gaa-btn-sm gaa-btn-primary" type="button" onclick="savePerfEdit('${id}')">저장</button>

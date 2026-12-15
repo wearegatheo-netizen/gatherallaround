@@ -328,7 +328,7 @@
                 chips.innerHTML = state.participantIds.map(id => {
                     const m = (state.cachedMembers || []).find(x => x.id === id);
                     const name = m ? memberDisplayName(m) : '(알 수 없음)';
-                    return `<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 5px 4px 10px;background:var(--wds-primary);color:#fff;border-radius:16px;font-size:0.82rem;font-weight:600">${name}<button type="button" onclick="removeParticipant('${id}')" aria-label="${name} 빼기" style="background:rgba(255,255,255,0.25);border:none;color:#fff;width:24px;height:24px;border-radius:50%;cursor:pointer;font-size:0.95rem;line-height:1;display:flex;align-items:center;justify-content:center">×</button></span>`;
+                    return `<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 5px 4px 10px;background:var(--wds-primary);color:#fff;border-radius:16px;font-size:0.82rem;font-weight:600">${name}<button type="button" onclick="removeParticipant('${id}')" aria-label="${name} 빼기" style="background:rgba(255,255,255,0.25);border:none;color:#fff;width:28px;height:28px;margin:-2px 0;border-radius:50%;cursor:pointer;font-size:0.95rem;line-height:1;display:flex;align-items:center;justify-content:center">×</button></span>`;
                 }).join('');
             }
         }
@@ -1318,13 +1318,13 @@
                         const slotChipDiv = attCount ? `<div id="${slotListId}" class="hidden" style="margin-top:6px">${_attPanelHTML(slotAttendees.filter(pid => memberMap[pid]), { myId, teamId: s.team_id || null, guests: slotGuests })}</div>` : '';
                         const slotBlocked = !isMeInSlot && sigStatus !== null && sigStatus !== 'open';
                         const gnArg = (gn||'').replace(/'/g,"\\'");
-                        const slotBtn = (state.user && !isPastDate) ? `<button type="button" class="gaa-btn gaa-btn-xs ${isMeInSlot?'gaa-btn-danger':'gaa-btn-primary'}" style="white-space:nowrap;flex-shrink:0;min-height:26px;padding:3px 9px" onclick="toggleSlotAttendance('${date}','${gnArg}','${s.start_time||''}');event.stopPropagation()"
+                        const slotBtn = (state.user && !isPastDate) ? `<button type="button" class="gaa-btn gaa-btn-xs ${isMeInSlot?'gaa-btn-danger':'gaa-btn-primary'}" style="white-space:nowrap;flex-shrink:0;min-height:28px;padding:3px 9px" onclick="toggleSlotAttendance('${date}','${gnArg}','${s.start_time||''}');event.stopPropagation()"
                             ${(slotBlocked || (slotFull && !isMeInSlot)) ? 'disabled' : ''}>${isMeInSlot?'✓ 취소':(slotFull ? '마감' : '+ 신청')}</button>` : '';
                         // 외부인 참여 신청(2026-11-02) — 내 줄이 있으면 「👥 외부 N」(수정), 없으면 「+ 외부」; 신청 기간 밖이면 새 신청만 막힘
                         const guestBlocked = !myGuest && sigStatus !== null && sigStatus !== 'open';
                         // 팀으로 신청(2026-11-03) — 내가 속한 진행 중 팀이 있을 때만 [팀] 버튼
-                        const teamBtn = (state.user && myId && !isPastDate && myTeams.length) ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary gt-team-btn" style="white-space:nowrap;flex-shrink:0;min-height:26px;padding:3px 8px" title="팀으로 신청" onclick="gtTeamApplySheet('${date}','${gnArg}','${s.start_time||''}');event.stopPropagation()">👥 팀</button>` : '';
-                        const guestBtn = (state.user && myId && !isPastDate && !state._guestsUnavailable && (guestsOn || myGuest)) ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary gt-guest-btn${myGuest ? ' mine' : ''}" style="white-space:nowrap;flex-shrink:0;min-height:26px;padding:3px 8px" title="외부인 참여 신청" onclick="gtGuestSheet('${date}','${gnArg}','${s.start_time||''}');event.stopPropagation()"
+                        const teamBtn = (state.user && myId && !isPastDate && myTeams.length) ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary gt-team-btn" style="white-space:nowrap;flex-shrink:0;min-height:28px;padding:3px 8px" title="팀으로 신청" onclick="gtTeamApplySheet('${date}','${gnArg}','${s.start_time||''}');event.stopPropagation()">👥 팀</button>` : '';
+                        const guestBtn = (state.user && myId && !isPastDate && !state._guestsUnavailable && (guestsOn || myGuest)) ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary gt-guest-btn${myGuest ? ' mine' : ''}" style="white-space:nowrap;flex-shrink:0;min-height:28px;padding:3px 8px" title="외부인 참여 신청" onclick="gtGuestSheet('${date}','${gnArg}','${s.start_time||''}');event.stopPropagation()"
                             ${(guestBlocked || (slotFull && !myGuest)) ? 'disabled' : ''}>${myGuest ? `👥 외부 ${myGuest.guest_count}` : '+ 외부'}</button>` : '';
                         return `<div style="background:var(--wds-gray-50);border-radius:8px;padding:9px 11px;margin-bottom:6px">
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -1510,7 +1510,7 @@
             c.innerHTML = `
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;padding-bottom:12px;border-bottom:2px solid var(--wds-primary)">
                     <h4 style="margin:0;font-size:1.02rem;color:var(--wds-primary)">${isEdit ? '팀 수정' : '새 팀 만들기'}</h4>
-                    <button type="button" onclick="hideTeamForm()" style="background:none;border:none;cursor:pointer;color:var(--wds-gray-400);font-size:1.2rem;padding:0;line-height:1">×</button>
+                    <button type="button" onclick="hideTeamForm()" aria-label="닫기" style="background:none;border:none;cursor:pointer;color:var(--wds-gray-400);font-size:1.2rem;padding:0;line-height:1;width:28px;height:28px;margin:-4px -6px -4px 0">×</button>
                 </div>
 
                 <div style="margin-bottom:14px">
