@@ -130,9 +130,26 @@ const FAKE_SB = `
   await p.evaluate(() => addTeamSlot());
   const gi = await p.evaluate(() => document.querySelectorAll('#teamSlots .team-slot-row').length - 1);
   const row = p.locator('#teamSlots .team-slot-row').nth(gi);
-  await row.locator('.slot-session-input').fill('기타'); await row.locator('.slot-session-input').dispatchEvent('change');
-  chk('멤버 셀렉트에 「용병」 선택지', await row.locator('select option[value="__guest"]').count() === 1);
-  await row.locator('select').selectOption('__guest');
+  await row.locator('.slot-session-input').selectOption('기타');
+  // 세션은 고르기 · 멤버는 세션별 묶음 + 이름순 · 숨김 멤버 제외(2026-12-22)
+  {
+    const r = await p.evaluate((i) => {
+      const row = document.querySelectorAll('#teamSlots .team-slot-row')[i];
+      const ses = row.querySelector('.slot-session-input'), mem = row.querySelector('.slot-member-select');
+      const groups = [...mem.querySelectorAll('optgroup')].map(g => ({ label: g.label.replace(/ \(\d+\)$/, ''), names: [...g.children].map(o => o.textContent.replace(/ \(.*$/, '')) }));
+      const hid = { ...state.cachedMembers[0], id: 'hid-x', name: '숨김테스트', hidden: true };
+      state.cachedMembers.push(hid); renderTeamSlots();
+      const shown = [...document.querySelectorAll('#teamSlots .slot-member-select')[i].options].some(o => o.value === 'hid-x');
+      state.cachedMembers.pop(); renderTeamSlots();
+      return { tag: ses.tagName, opts: [...ses.options].map(o => o.value).join(','), first: groups[0] && groups[0].label,
+        sorted: groups.every(g => g.names.join('|') === [...g.names].sort((a, b) => a.localeCompare(b, 'ko')).join('|')), n: groups.length, shown };
+    }, gi);
+    chk('세션은 선택 칸(보컬·기타·베이스·키보드·드럼)', r.tag === 'SELECT' && r.opts === ',보컬,기타,베이스,키보드,드럼', r.opts);
+    chk('멤버는 세션별 묶음 · 고른 세션 먼저 · 이름순', r.n >= 1 && r.first === '기타' && r.sorted, JSON.stringify(r));
+    chk('숨김 멤버는 선택지에 없음', r.shown === false);
+  }
+  chk('멤버 셀렉트에 「용병」 선택지', await row.locator('.slot-member-select option[value="__guest"]').count() === 1);
+  await row.locator('.slot-member-select').selectOption('__guest');
   chk('용병을 고르면 이름 입력칸', await p.locator('#teamSlots .team-slot-row').nth(gi).locator('.slot-guest-input').count() === 1);
   await p.evaluate(() => saveTeam()); await p.waitForTimeout(300);
   chk('이름 없이 저장하면 막힘', await p.evaluate(() => !!document.getElementById('teamSlots')));

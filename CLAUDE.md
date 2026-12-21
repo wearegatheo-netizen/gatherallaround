@@ -439,6 +439,8 @@
   **누르는 영역 28px(2026-12-15 후속)**: 위 QA 에서 28px 미만으로 잡힌 15종을 전부 올렸다 — 일정표 [팀][+ 외부][+ 신청/취소](인라인 `min-height:26px` → 28), 예약 참여 멤버 칩 ×·음악 취향 칩 ×(24 → 28), 팀 폼 닫기 ×·`.slot-leader`·`.slot-remove`·`.song-chip-remove`·`.mt-genre-chip`·`.docs-card-title`·`.comment-delete-btn`·관리자 역할 셀렉트, 글 속 링크(대관 카드 전화번호·「공간대관 탭」·멤버 전화번호 복사 = `.gt-tap-inline`)는 `inline-block`+위아래 패딩(줄 간격은 음수 마진으로 유지), 대관 신청서 체크박스 라벨 `min-height:28px`. 새 버튼을 만들 때 인라인으로 26px 이하를 주지 말 것(점검은 scratchpad `qa3/lib.js audit()` 의 `small`).
 - **일정 저장 중복(2026-12-21, 「마감 시간 고쳐 저장했더니 일정이 2개」)**: `saveScheduleForDate` 는 「새 행 insert → 옛 행을 id 로 delete」 라 **두 번 겹쳐 돌면**(저장 버튼 연속 클릭·느린 통신에 다시 누름) 둘 다 같은 옛 id 만 지우고 새 행이 두 벌 남는다(원인은 코드로 추정 — 운영 자료는 확인 못 함).
   지금: `saveScheduleForDate._busy` + `#schedSaveBtn` 비활성(「저장 중…」), 본체는 `_saveScheduleForDate`. 이미 두 벌인 날짜는 `schedEditorInit` 이 똑같은 줄(그룹·시작·끝·팀·메모)을 한 줄로 불러오므로 **[편집] → [저장]** 으로 정리된다(신청 명단은 날짜+슬롯 키라 영향 없음). 테스트 `tests/ui-gatheo-capacity.js`(29).
+- **팀 구성 폼 선택 칸(2026-12-22, 「세션은 선택으로 · 멤버 보기 힘들다」)**: 세션은 글자 입력 대신 `<select class="slot-session-input">`(`TEAM_SESSIONS` 보컬·기타·베이스·키보드·드럼; 옛 팀에 적힌 다른 이름은 그 줄에서만 선택지로 남음), 멤버 `<select class="slot-member-select">` 는 `_teamMemberOptionsHTML(slot)` — 프로필 `instruments` 의 첫 해당 악기(`_teamSessionOf`, 없으면 「그 외」)로 **`<optgroup>` 묶음 + 그 안은 이름순**, 그 줄에서 고른 세션 묶음이 맨 위(세션을 바꾸면 `renderTeamSlots` 다시).
+  **숨김 멤버(`isHiddenMember` — 같은 사람의 여벌 계정 등)는 멤버 목록처럼 선택지에서 뺀다**(이미 그 줄에 들어가 있는 사람은 유지). 테스트 `tests/ui-gatheo-team-apply.js`(31).
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.
