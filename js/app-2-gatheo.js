@@ -2019,14 +2019,16 @@
         function renderTeamSlots() {
             const c = document.getElementById('teamSlots');
             if (!c) return;
-            const members = state.cachedMembers || [];
             c.innerHTML = state.editingSlots.map((slot, idx) => `
                 <div class="team-slot-row">
-                    <input type="text" class="slot-session-input" value="${(slot.session || '').replace(/"/g,'&quot;')}" data-idx="${idx}" placeholder="세션" onchange="updateSlotSession(${idx}, this.value)">
-                    <select onchange="updateSlotMember(${idx}, this.value)">
+                    <select class="slot-session-input" data-idx="${idx}" aria-label="세션" onchange="updateSlotSession(${idx}, this.value)">
+                        <option value="">세션</option>
+                        ${[...TEAM_SESSIONS, ...(slot.session && !TEAM_SESSIONS.includes(slot.session) ? [slot.session] : [])].map(x => `<option value="${escapeHtml(x)}" ${slot.session === x ? 'selected' : ''}>${escapeHtml(x)}</option>`).join('')}
+                    </select>
+                    <select class="slot-member-select" aria-label="멤버" onchange="updateSlotMember(${idx}, this.value)">
                         <option value="">-- 멤버 선택 --</option>
                         <option value="__guest" ${slot.guest ? 'selected' : ''}>용병 (이름 직접 입력)</option>
-                        ${members.map(m => `<option value="${m.id}" ${!slot.guest && slot.memberId === m.id ? 'selected' : ''}>${m.name}${m.instruments ? ' (' + m.instruments + ')' : ''}</option>`).join('')}
+                        ${_teamMemberOptionsHTML(slot)}
                     </select>
                     ${slot.guest ? `<input type="text" class="slot-guest-input" maxlength="20" placeholder="용병 이름" value="${escapeHtml(slot.memberName || '')}" oninput="updateSlotGuestName(${idx}, this.value)">` : ''}
                     <label class="slot-leader" title="팀장으로 지정"><input type="radio" name="teamLeaderPick" ${slot.leader ? 'checked' : ''} onchange="setTeamLeader(${idx})"><span>👑</span></label>
@@ -2040,6 +2042,33 @@
 
         function updateSlotSession(idx, value) {
             if (state.editingSlots[idx]) state.editingSlots[idx].session = value;
+            renderTeamSlots(); // 멤버 목록에서 그 세션 묶음을 맨 위로
+        }
+        // 팀 구성 폼(2026-12-22): 세션은 고르기(옛 팀에 적힌 다른 이름은 그 줄에서만 선택지로 남김),
+        // 멤버는 세션별 묶음(optgroup) + 이름순, 숨김 멤버(같은 사람의 여벌 계정 등)는 멤버 목록처럼 뺀다(이미 들어가 있는 줄은 유지).
+        const TEAM_SESSIONS = ['보컬', '기타', '베이스', '키보드', '드럼'];
+        function _teamSessionOf(m) {
+            const parts = String((m && m.instruments) || '').split(',').map(x => x.trim()).filter(Boolean);
+            for (const x of parts) {
+                if (/보컬/.test(x)) return '보컬';
+                if (/베이스/.test(x)) return '베이스';
+                if (/기타/.test(x)) return '기타';
+                if (/키보드|건반|피아노|신디/.test(x)) return '키보드';
+                if (/드럼/.test(x)) return '드럼';
+            }
+            return '그 외';
+        }
+        function _teamMemberOptionsHTML(slot) {
+            const picked = slot.guest ? '' : (slot.memberId || '');
+            const members = (state.cachedMembers || []).filter(m => m.id === picked || !isHiddenMember(m));
+            const by = {};
+            members.forEach(m => { const k = _teamSessionOf(m); (by[k] = by[k] || []).push(m); });
+            let order = [...TEAM_SESSIONS, '그 외'];
+            if (TEAM_SESSIONS.includes(slot.session)) order = [slot.session, ...order.filter(x => x !== slot.session)];
+            return order.filter(k => (by[k] || []).length).map(k => `<optgroup label="${k} (${by[k].length})">` +
+                by[k].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko')).map(m =>
+                    `<option value="${m.id}" ${picked === m.id ? 'selected' : ''}>${escapeHtml(m.name || '')}${m.instruments ? ' (' + escapeHtml(m.instruments) + ')' : ''}</option>`).join('') +
+                `</optgroup>`).join('');
         }
 
         function updateSlotMember(idx, value) {
