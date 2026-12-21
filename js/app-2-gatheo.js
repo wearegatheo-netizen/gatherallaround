@@ -313,13 +313,8 @@
                 });
                 optionsHtml += '</optgroup>';
             }
-            if (members.length > 0) {
-                optionsHtml += '<optgroup label="멤버">';
-                members.forEach(m => {
-                    optionsHtml += `<option value="M:${m.id}">${memberDisplayName(m)}</option>`;
-                });
-                optionsHtml += '</optgroup>';
-            }
+            // 멤버는 세션별 묶음 + 이름순(2026-12-22, 팀 구성 폼과 같은 부품)
+            optionsHtml += _memberGroupsHTML(members, m => `<option value="M:${m.id}">${memberDisplayName(m)}</option>`);
             sel.innerHTML = optionsHtml;
 
             if (state.participantIds.length === 0) {
@@ -440,13 +435,8 @@
                 });
                 optionsHtml += '</optgroup>';
             }
-            if (members.length > 0) {
-                optionsHtml += '<optgroup label="멤버">';
-                members.forEach(m => {
-                    optionsHtml += `<option value="M:${m.id}">${memberDisplayName(m)}</option>`;
-                });
-                optionsHtml += '</optgroup>';
-            }
+            // 멤버는 세션별 묶음 + 이름순(2026-12-22, 팀 구성 폼과 같은 부품)
+            optionsHtml += _memberGroupsHTML(members, m => `<option value="M:${m.id}">${memberDisplayName(m)}</option>`);
             sel.innerHTML = optionsHtml;
             const ids = state.editingResParticipantIds || [];
             if (ids.length === 0) {
@@ -2058,17 +2048,20 @@
             }
             return '그 외';
         }
+        // 멤버 선택지 공용: 세션별 <optgroup> + 그 안은 이름순. first = 맨 위에 둘 세션(없으면 기본 순서)
+        function _memberGroupsHTML(members, optionFn, first) {
+            const by = {};
+            (members || []).forEach(m => { const k = _teamSessionOf(m); (by[k] = by[k] || []).push(m); });
+            let order = [...TEAM_SESSIONS, '그 외'];
+            if (TEAM_SESSIONS.includes(first)) order = [first, ...order.filter(x => x !== first)];
+            return order.filter(k => (by[k] || []).length).map(k => `<optgroup label="${k} (${by[k].length})">` +
+                by[k].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko')).map(optionFn).join('') + `</optgroup>`).join('');
+        }
         function _teamMemberOptionsHTML(slot) {
             const picked = slot.guest ? '' : (slot.memberId || '');
             const members = (state.cachedMembers || []).filter(m => m.id === picked || !isHiddenMember(m));
-            const by = {};
-            members.forEach(m => { const k = _teamSessionOf(m); (by[k] = by[k] || []).push(m); });
-            let order = [...TEAM_SESSIONS, '그 외'];
-            if (TEAM_SESSIONS.includes(slot.session)) order = [slot.session, ...order.filter(x => x !== slot.session)];
-            return order.filter(k => (by[k] || []).length).map(k => `<optgroup label="${k} (${by[k].length})">` +
-                by[k].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko')).map(m =>
-                    `<option value="${m.id}" ${picked === m.id ? 'selected' : ''}>${escapeHtml(m.name || '')}${m.instruments ? ' (' + escapeHtml(m.instruments) + ')' : ''}</option>`).join('') +
-                `</optgroup>`).join('');
+            return _memberGroupsHTML(members, m =>
+                `<option value="${m.id}" ${picked === m.id ? 'selected' : ''}>${escapeHtml(m.name || '')}${m.instruments ? ' (' + escapeHtml(m.instruments) + ')' : ''}</option>`, slot.session);
         }
 
         function updateSlotMember(idx, value) {

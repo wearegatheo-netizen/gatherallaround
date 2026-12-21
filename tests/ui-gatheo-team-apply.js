@@ -147,6 +147,9 @@ const FAKE_SB = `
     chk('세션은 선택 칸(보컬·기타·베이스·키보드·드럼)', r.tag === 'SELECT' && r.opts === ',보컬,기타,베이스,키보드,드럼', r.opts);
     chk('멤버는 세션별 묶음 · 고른 세션 먼저 · 이름순', r.n >= 1 && r.first === '기타' && r.sorted, JSON.stringify(r));
     chk('숨김 멤버는 선택지에 없음', r.shown === false);
+    const g2 = await p.evaluate(() => { const el = document.createElement('div'); el.innerHTML = '<select>' + _memberGroupsHTML(state.cachedMembers, m => `<option value="M:${m.id}">${m.name}</option>`) + '</select>';
+      const gs = [...el.querySelectorAll('optgroup')]; return gs.length >= 1 && gs.every(g => /^(보컬|기타|베이스|키보드|드럼|그 외) \(\d+\)$/.test(g.label)) && el.querySelectorAll('option').length === state.cachedMembers.length; });
+    chk('예약 참여 멤버 선택지도 세션별 묶음(공용 부품)', g2);
   }
   chk('멤버 셀렉트에 「용병」 선택지', await row.locator('.slot-member-select option[value="__guest"]').count() === 1);
   await row.locator('.slot-member-select').selectOption('__guest');
