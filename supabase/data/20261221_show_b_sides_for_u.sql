@@ -21,7 +21,7 @@ select id, name, created_at from public.event_hosts
 -- 1) 넣기
 do $$
 declare
-  v_pick uuid := null;   -- ← 후보가 여럿(또는 0개)이면 여기에 팀 id 를 '…'::uuid 로 넣는다
+  v_pick uuid := 'd5da8f37-e3c9-4179-9be3-216d6e360df3'::uuid;   -- 주최 팀 id (2026-12-21 지정). 비우려면 null
   v_host public.event_hosts%rowtype;
   v_n    int;
   v_id   uuid;
