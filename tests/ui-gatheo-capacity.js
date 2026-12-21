@@ -201,6 +201,19 @@ const FAKE_SB = `
   const noCol = await p.evaluate(() => window.__sbCalls.filter(c => c.table === 'schedules' && c.op === 'insert').pop().payload.every(x => !('capacity' in x)));
   chk('capacity 컬럼이 없으면 빼고 저장(일정은 보존) + SQL 안내', noCol && /20261117_schedule_capacity\.sql/.test(t1), t1);
 
+  // 저장 두 번 겹침 → 한 번만 / 이미 두 벌인 날짜는 편집기가 한 줄로(2026-12-21)
+  {
+    await p.evaluate(async (d) => { window.__noCapCol = false; await fetchSchedules(); schedEditorInit(d); }, DATE); await p.waitForTimeout(300);
+    const before = await p.evaluate(() => window.__sbCalls.filter(c => c.table === 'schedules' && c.op === 'insert').length);
+    await p.evaluate(() => { saveScheduleForDate(); saveScheduleForDate(); }); await p.waitForTimeout(1500);
+    const after = await p.evaluate(() => window.__sbCalls.filter(c => c.table === 'schedules' && c.op === 'insert').length);
+    chk('저장 두 번 겹쳐 눌러도 insert 는 한 번', after - before === 1, `${before}→${after}`);
+    const r = await p.evaluate(async (d) => { await fetchSchedules(); const rows = state.schedules.filter(x => x.date === d); const n = rows.length;
+      state.schedules = state.schedules.concat(rows.map(x => ({ ...x, id: 'dup-' + x.id }))); schedEditorInit(d);
+      return [n, state.scheduleEditorGroups.reduce((a, g) => a + g.entries.length, 0)]; }, DATE);
+    chk('두 벌 저장된 날짜: 편집기는 한 벌만 불러옴', r[0] > 0 && r[0] === r[1], r.join('/'));
+  }
+
   chk('pageerror 없음', errs.length === 0, errs.join(' | ').slice(0, 200));
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
   await br.close();

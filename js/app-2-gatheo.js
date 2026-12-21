@@ -898,8 +898,13 @@
             const entries = (state.schedules || []).filter(s => s.date === state.scheduleEditorDate)
                 .sort((a,b) => (a.start_time||'').localeCompare(b.start_time||''));
             const groupMap = {}, groupOrder = [];
+            // 똑같은 줄이 두 벌 저장돼 있으면(저장 두 번 눌림 등) 한 줄로 — [편집] → [저장] 으로 정리된다(2026-12-21)
+            const seenRow = new Set();
             entries.forEach(s => {
                 const gn = s.group_name || '';
+                const rk = [gn, s.start_time || '', s.end_time || '', s.team_id || '', s.team_name || '', s.note || ''].join('\u0001');
+                if (seenRow.has(rk)) return;
+                seenRow.add(rk);
                 if (!groupMap[gn]) { groupMap[gn] = []; groupOrder.push(gn); }
                 const isCustom = !s.team_id && s.team_name;
                 groupMap[gn].push({
@@ -1044,7 +1049,7 @@
                     <div style="display:flex;gap:6px">
                         <button class="gaa-btn gaa-btn-sm gaa-btn-secondary" style="flex:1" type="button" onclick="schedEditorClose()"
                            >닫기</button>
-                        <button class="gaa-btn gaa-btn-sm gaa-btn-primary" style="flex:2" type="button" onclick="saveScheduleForDate()"
+                        <button class="gaa-btn gaa-btn-sm gaa-btn-primary" style="flex:2" type="button" id="schedSaveBtn" onclick="saveScheduleForDate()"
                            >저장</button>
                     </div>
                 </div>`;
@@ -1094,7 +1099,21 @@
             return new Date(d.getTime() - off).toISOString().slice(0, 16);
         }
 
+        // 저장은 「새 행 insert → 옛 행 삭제」 라 두 번 겹쳐 돌면(저장 버튼 연속 클릭·느린 통신에 다시 누름) 새 행이 두 벌 남는다
+        // (2026-12-21 「마감 시간 고쳐 저장했더니 일정이 2개」) — 한 번에 하나만 돌린다.
         async function saveScheduleForDate() {
+            if (saveScheduleForDate._busy) return;
+            saveScheduleForDate._busy = true;
+            const btn = document.getElementById('schedSaveBtn');
+            if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+            try { await _saveScheduleForDate(); }
+            finally {
+                saveScheduleForDate._busy = false;
+                const b = document.getElementById('schedSaveBtn');
+                if (b) { b.disabled = false; b.textContent = '저장'; }
+            }
+        }
+        async function _saveScheduleForDate() {
             if (!canApproveRes()) { showToast('세션장 이상 권한이 필요합니다.'); return; }
             const date = state.scheduleEditorDate;
             if (!date) { showToast('날짜를 선택해주세요.'); return; }
