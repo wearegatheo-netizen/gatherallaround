@@ -705,6 +705,7 @@
                             ['신규 멤버 가입 승인',             '✅', '✅', '✅', '—'],
                             ['멤버 이용 차단',                  '✅', '✅', '—', '—'],
                             ['멤버 역할 변경',                  '✅', '—', '—', '—'],
+                            ['멤버 탈퇴 처리 · 거절 계정 삭제',  '✅', '—', '—', '—'],
                             ['공지사항 작성 · 수정',            '✅', '✅', '—', '—'],
                             ['투표 만들기 · 관리',              '✅', '✅', '✅', '—'],
                             ['운영 안내 문서 관리',             '✅', '✅', '✅', '—'],
@@ -953,6 +954,27 @@
             } finally { _rejDelBusy = false; }
         }
 
+        // 운영 총괄이 승인된 멤버를 바로 탈퇴 처리(2026-12-22) — 본인 탈퇴(profile_withdraw)와 같은 DB 함수로 지운다
+        function _isMeMember(m) { const u = state.user || {}; return !!m && (m.id === u.profileId || (!!m.kakao_id && m.kakao_id === u.kakaoId)); }
+        async function removeMemberNow(id) {
+            if (removeMemberNow._busy || !isSuper()) return;
+            const m = (state.allMembers || []).find(x => x.id === id);
+            if (!m) return;
+            const nm = m.name || '이름 없음';
+            if (!confirm(`「${nm}」 멤버를 탈퇴 처리할까요?\n\n· 프로필·로그인 정보, 일정표 신청, 앞으로의 예약이 지워지고 되돌릴 수 없습니다.\n· 지난 예약·게시글은 「탈퇴한 멤버」 이름으로 남고, 팀 구성에서는 그 자리가 비게 됩니다.\n· 그 사람은 다시 가입 신청을 할 수 있습니다(계속 막으려면 [차단]).`)) return;
+            removeMemberNow._busy = true;
+            try {
+                const out = await _gwAction('profile_remove', { id }, { interactive: true });
+                if (out.down) { showToast('서버에 연결할 수 없어 처리할 수 없습니다.', 5000); return; }
+                if (!out.ok) { showToast(out.message || '탈퇴 처리하지 못했습니다.', 7000); return; }
+                showToast(`「${nm}」 멤버를 탈퇴 처리했습니다.` + (out.auth_left ? ' (로그인 계정이 남았습니다 — 같은 이메일로 재가입이 안 되면 알려주세요)' : ''), out.auth_left ? 8000 : 4000);
+                const fresh = await fetchMembers(); state.allMembers = fresh;
+                state.cachedMembers = (fresh || []).filter(x => x.status === 'approved');
+                const el = document.getElementById('memberList');
+                if (el) renderAdminMemberListEl(el); else render();
+            } finally { removeMemberNow._busy = false; }
+        }
+
         function renderAdminMemberListEl(memberList) {
             const members = state.allMembers;
             if (!members || members.length === 0) return;
@@ -973,6 +995,7 @@
                     if (canBanMember())     actions += `<button class="gaa-btn gaa-btn-sm gaa-btn-danger" type="button"  onclick="rejectMember('${m.id}')">거절</button>`;
                 } else if (m.status === 'approved') {
                     if (canBanMember())     actions += `<button class="gaa-btn gaa-btn-sm gaa-btn-danger" type="button"  onclick="rejectMember('${m.id}')">차단</button>`;
+                    if (isS && m.member_type !== 'band' && m.role !== '운영 총괄' && !_isMeMember(m)) actions += `<button class="gaa-btn gaa-btn-sm gaa-btn-ghost-danger" type="button" onclick="removeMemberNow('${m.id}')" title="이 멤버의 계정을 지웁니다(탈퇴 처리)">탈퇴 처리</button>`;
                 } else {
                     if (canApproveMember()) actions += `<button class="gaa-btn gaa-btn-sm gaa-btn-primary" type="button" onclick="approveMember('${m.id}')">재승인</button>`;
                     if (isS) actions += `<button class="gaa-btn gaa-btn-sm gaa-btn-danger" type="button" onclick="deleteRejectedMembers(['${m.id}'])" title="거절된 계정을 목록에서 완전히 삭제합니다">삭제</button>`;

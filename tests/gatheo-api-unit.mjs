@@ -381,6 +381,21 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     ok('거절 삭제: 일반 멤버 403', st === 403 && !rpc().length);
     log = []; [st, b] = await handle(env, { action: 'profile_delete', ids: [rej.id] });
     ok('거절 삭제: 익명 401', st === 401 && !rpc().length);
+    // 운영 총괄이 승인 멤버를 바로 탈퇴 처리(profile_remove, 2026-12-22)
+    canned = { 'rpc/gaa_delete_profile': { ok: true, auth: 'none', done: {} } };
+    log = []; [st, b] = await handle(env, { action: 'profile_remove', id: P.member.id, ...sup });
+    ok('탈퇴 처리: 운영 총괄 → 승인 멤버 삭제', st === 200 && b.removed === true && rpc().length === 1 && rpc()[0].body.p_id === P.member.id, b);
+    log = []; [st, b] = await handle(env, { action: 'profile_remove', id: P.mgr.id, ...mem });
+    ok('탈퇴 처리: 일반 멤버 403', st === 403 && !rpc().length, b);
+    log = []; [st, b] = await handle(env, { action: 'profile_remove', id: P.member.id });
+    ok('탈퇴 처리: 익명 401', st === 401 && !rpc().length);
+    log = []; [st, b] = await handle(env, { action: 'profile_remove', id: P.sup.id, ...sup });
+    ok('탈퇴 처리: 본인·운영 총괄 계정은 거절', st === 400 && /^(self|sup)$/.test(b.error) && !rpc().length, b);
+    log = []; [st, b] = await handle(env, { action: 'profile_remove', id: P.band.id, ...sup });
+    ok('탈퇴 처리: 합주팀 계정 불가', st === 400 && b.error === 'band' && !rpc().length, b);
+    log = []; [st, b] = await handle(env, { action: 'profile_remove', id: 'x', ...sup });
+    ok('탈퇴 처리: 잘못된 id 400', st === 400 && !rpc().length);
+    canned = { 'rpc/gaa_delete_profile': { ok: true, auth: 'none', done: {} }, 'profiles?select=*&id=in.': [rej, rej2, P.member] };
     log = []; [st, b] = await handle(env, { action: 'profile_delete', ids: ['x'], ...sup });
     ok('거절 삭제: 잘못된 id 400', st === 400 && !rpc().length);
     globalThis.fetch = realFetch; canned = {}; delete P.rej; delete P.rej2;

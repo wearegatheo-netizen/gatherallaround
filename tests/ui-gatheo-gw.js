@@ -60,6 +60,7 @@ const FAKE_SB = `
       if (mode === 'nofn') return send(200, { ok: false, error: 'no_function', message: '이 기능을 쓰려면 Supabase SQL Editor 에서 20261124_profile_delete.sql 을 한 번 실행해야 합니다.', deleted: 0 });
       body.ids.forEach(id => gone.add(id)); return send(200, { ok: true, deleted: body.ids.length, skipped: 0 });
     }
+    if (body.action === 'profile_remove') { gone.add(body.id); return send(200, { ok: true, removed: true, auth_left: false }); }
     if (body.action === 'profile_withdraw') {
       if (mode === 'nofn') return send(200, { ok: false, error: 'no_function', message: '이 기능을 쓰려면 Supabase SQL Editor 에서 20261124_profile_delete.sql 을 한 번 실행해야 합니다.' });
       gone.add(body.profile_id); return send(200, { ok: true, withdrawn: true, auth_left: false });
@@ -263,6 +264,18 @@ const FAKE_SB = `
   api.length = 0; await p.click('#rejectedDeleteAllBtn'); await p.waitForTimeout(800);
   del = api.find(a => a.action === 'profile_delete');
   chk('거절 삭제: [전체 삭제] → 남은 거절 계정 전부', !!del && del.ids.slice().sort().join() === 'r2,r3' && (await rejView()).rows === 'a1:N' && !(await rejView()).all, JSON.stringify(del && del.ids));
+  // 운영 총괄이 승인 멤버를 바로 탈퇴 처리(2026-12-22)
+  {
+    window_members.push({ id: 'a2', name: '승인둘', phone: '010-0000-0009', email: '', kakao_id: 'k-a2', role: '일반', status: 'approved', instruments: '드럼', created_at: '2026-05-01T00:00:00Z' });
+    const rmView = () => p.evaluate(() => [...document.querySelectorAll('#memberList .admin-member-row')].map(r => r.id.replace('admin-member-row-', '') + ':' + (r.querySelector('button[onclick^="removeMemberNow"]') ? 'Y' : 'N')).sort().join(' '));
+    await drawMembers('총괄');
+    chk('탈퇴 처리 버튼: 운영 총괄이 아니면 없음', !/Y/.test(await rmView()), await rmView());
+    await drawMembers('운영 총괄');
+    chk('탈퇴 처리 버튼: 승인된 다른 멤버 줄에 있음', /a2:Y/.test(await rmView()), await rmView());
+    api.length = 0; await p.click('#admin-member-row-a2 button[onclick^="removeMemberNow"]'); await p.waitForTimeout(800);
+    const rm = api.find(a => a.action === 'profile_remove');
+    chk('탈퇴 처리: 그 id 전송 + 확인창 안내 + 목록에서 사라짐', !!rm && rm.id === 'a2' && dialogs.some(d => /승인둘/.test(d) && /탈퇴 처리/.test(d) && /되돌릴 수 없습니다/.test(d)) && !/a2/.test(await rmView()), JSON.stringify(rm) + ' ' + await rmView());
+  }
   await p.evaluate(() => { document.getElementById('memberList')?.remove(); });
 
   // 회원 탈퇴 — 운영 총괄은 안내만

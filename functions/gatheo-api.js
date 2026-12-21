@@ -703,7 +703,7 @@ export async function handle(env, body, meta = {}) {
     // ── 회원 탈퇴 · 거절된 멤버 삭제(2026-11-24) — DB 함수 gaa_delete_profile 로 한 번에 ──
     // profile_withdraw {profile_id}: 로그인한 본인 프로필만(게더링 계정, 운영 총괄은 역할을 넘긴 뒤).
     // profile_delete {ids[]}: 운영 총괄만, **거절(차단) 상태인 게더링 계정만** — 승인·대기 계정은 여기서 못 지운다.
-    if (action === 'profile_withdraw' || action === 'profile_delete') {
+    if (action === 'profile_withdraw' || action === 'profile_delete' || action === 'profile_remove') {
         const NO_FN = '이 기능을 쓰려면 Supabase SQL Editor 에서 20261124_profile_delete.sql 을 한 번 실행해야 합니다.';
         // 프로필 하나 삭제 → {ok} | {ok:false, error, message}
         const removeOne = async (p) => {
@@ -746,6 +746,19 @@ export async function handle(env, body, meta = {}) {
         }
 
         if (!actors.some(x => x.sup)) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: NEED_ROLE }];
+        // profile_remove {id}: 운영 총괄이 승인·대기 멤버를 바로 탈퇴 처리(2026-12-22) — 한 번에 한 명, 본인·다른 운영 총괄·합주팀 계정은 안 됨
+        if (action === 'profile_remove') {
+            const id = String(body.id || '');
+            if (!isUuid(id)) return [400, { ok: false, error: 'bad_request', message: '탈퇴 처리할 계정을 확인해주세요.' }];
+            const p = await profileBy(env, `id=eq.${id}`);
+            if (!p) return [404, { ok: false, error: 'not_found', message: '계정을 찾지 못했습니다. 목록을 새로고침해주세요.' }];
+            if (p.member_type === 'band') return [400, { ok: false, error: 'band', message: '합주팀 계정은 여기서 탈퇴 처리할 수 없습니다.' }];
+            if (actors.some(x => x.p && x.p.id === p.id)) return [400, { ok: false, error: 'self', message: '로그인한 본인 계정은 여기서 지울 수 없습니다.' }];
+            if (p.role === '운영 총괄') return [400, { ok: false, error: 'sup', message: '운영 총괄 계정은 역할을 먼저 바꾼 뒤 탈퇴 처리할 수 있습니다.' }];
+            const out = await removeOne(p);
+            if (!out.ok) return [out.error === 'no_function' ? 200 : 500, out];
+            return [200, { ok: true, removed: true, auth_left: !!out.auth_left }];
+        }
         const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String))];
         if (!ids.length || ids.length > 100 || !ids.every(isUuid)) return [400, { ok: false, error: 'bad_request', message: '삭제할 계정을 확인해주세요.' }];
         const r = await sbFetch(env, `profiles?select=*&id=in.(${ids.join(',')})`);
