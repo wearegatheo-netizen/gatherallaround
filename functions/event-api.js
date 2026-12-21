@@ -800,7 +800,9 @@ export async function onRequest(context) {
                 const v = validateEventFields(e, { partial: true });
                 if (v.error) return fail(400, 'bad_event', v.error);
                 const fields = v.fields;
-                if (e.poster_url !== undefined) {
+                // 이미 걸려 있는 포스터를 그대로 보내면 검사하지 않는다 — 운영자가 SQL 로 옮겨 넣은 지난 공연(사이트 /img/shows/ 포스터 등)도
+                // 호스트 센터에서 다른 칸을 고칠 수 있게(2026-12-21). 새 URL 로 바꿀 때만 접두를 본다.
+                if (e.poster_url !== undefined && (e.poster_url || null) !== (ev.poster_url || null)) {
                     if (!posterOk(e.poster_url)) return fail(400, 'bad_poster', '포스터 이미지가 올바르지 않습니다.');
                     fields.poster_url = e.poster_url || null;
                 }

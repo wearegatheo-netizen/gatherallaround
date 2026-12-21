@@ -12,6 +12,8 @@
 - 공연 예매(두둥식, `#shows`/`#host` 라우트): 읽기만 anon, **쓰기는 전부 `functions/event-api.js`**
   (service role, 호스트 인증은 카카오 access token을 kapi.kakao.com에서 서버 검증).
   PII 테이블(event_hosts/event_tickets)은 anon RLS 정책 없음. 좌석 정합성은 `book_event_ticket` RPC(FOR UPDATE)만.
+  **지난 공연 옮기기(2026-12-21, 두둥 이벤트 956 「수록곡이 새록새록」)**: `create_event` 는 미래 일시만 받으므로 지난 공연은 SQL(`supabase/data/<날짜>_show_*.sql` — 주최 팀 자동 선택·중복 실행 안전, 여럿이면 `v_pick`)로 넣는다.
+  포스터는 저장소 `img/shows/<날짜>-<이름>.webp`(1080px)에 두고 `https://gatherallaround.com/img/shows/…` 절대 주소(OG 용) — **master 배포 뒤 SQL 실행**. `update_event` 는 기존 포스터를 그대로 보내면 접두 검사를 하지 않아(바꿀 때만 `posterOk`) 이런 공연도 호스트 센터에서 고칠 수 있다.
   QR 티켓 = `/host/checkin/{code}` 딥링크(경로형, 2026-11-05 — 예전 `#host/checkin/` QR 도 동작) (vendor/qrcode-generator 자체 호스팅).
   **포스터 꾸미기 작품을 공연 포스터로**(2026-10-13): 공연 등록 폼 [🎨 포스터 꾸미기에서 가져오기](`openWappenPosterPicker`) — 같은 출처라 `localStorage.wappen_session` 을 그대로
   `/wappen-api {action:'my_content', session}` 에 보내 내 작품(`preview_url` 있는 것)을 격자로, 고르면 `_hostState.posterUrl` = 미리보기(1080px JPEG) URL(`pickWappenPoster`, `#evPosterPreview` 썸네일).

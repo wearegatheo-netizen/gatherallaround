@@ -670,6 +670,17 @@ const EVENT_ROW = (over = {}) => ({ id: EV_ID, host_id: HOST_ID, host_name: '밴
   mk();
   const r3 = await run({ action: 'create_event', kakao_token: 't', host_id: HOST_ID, event: { ...base, poster_url: 'https://evil.example/p.jpg' } });
   chk('create_event: 외부 URL → 400 bad_poster', r3.status === 400 && (await r3.json()).error === 'bad_poster');
+
+  // update_event: 이미 걸린 포스터(접두 밖 — SQL 로 옮긴 지난 공연)를 그대로 보내면 통과, 다른 외부 URL 로 바꾸면 400
+  const site = 'https://gatherallaround.com/img/shows/x.webp';
+  mockFetch([KAPI_ADMIN, ['events?id=eq.', { body: [EVENT_ROW({ poster_url: site })] }],
+    ['events?id=eq.' + EV_ID, { method: 'PATCH', body: [{ id: EV_ID }] }]]);
+  const u1 = await (await run({ action: 'update_event', kakao_token: 't', event_id: EV_ID, patch: { title: '제목만', poster_url: site } })).json();
+  const pb = JSON.parse((calls.find(c => c.method === 'PATCH') || {}).body || '{}');
+  chk('update_event: 기존 포스터 그대로 → 통과(poster_url 은 건드리지 않음)', u1.ok === true && pb.title === '제목만' && !('poster_url' in pb));
+  mockFetch([KAPI_ADMIN, ['events?id=eq.', { body: [EVENT_ROW({ poster_url: site })] }]]);
+  const u2 = await run({ action: 'update_event', kakao_token: 't', event_id: EV_ID, patch: { poster_url: 'https://evil.example/p.jpg' } });
+  chk('update_event: 다른 외부 URL 로 교체 → 400 bad_poster', u2.status === 400 && (await u2.json()).error === 'bad_poster');
 }
 
 // ── 13. 티켓 양도(링크 방식, 2026-10-20)
