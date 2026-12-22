@@ -309,7 +309,9 @@
             const dday = _dday(ev.starts_at);
             const seatRow = _showsState.seats[ev.id];
             const capStr = (seatRow && seatRow.capacity) || ev.capacity || 0;
-            const remainStr = seat.remaining == null ? (seat.bookable ? '여유' : '-') : (seat.remaining > 0 ? `${seat.remaining}석${capStr ? ` <span class="of">/ ${capStr}</span>` : ''}` : '매진');
+            // 지난 공연·예매 마감은 남은 자리가 0 으로 오므로 「매진」 대신 그 상태(공연 종료/예매 마감)를 쓴다(2026-12-22)
+            const remainStr = seat.cls === 'closed' ? seat.label
+                : seat.remaining == null ? (seat.bookable ? '여유' : '-') : (seat.remaining > 0 ? `${seat.remaining}석${capStr ? ` <span class="of">/ ${capStr}</span>` : ''}` : '매진');
             const posterHtml = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="공연 포스터">` : '🎸';
             const hostLogo = hostProf && hostProf.logo_url ? `<img class="sx-logo" src="${escapeHtml(hostProf.logo_url)}" alt="">` : `<span class="cm-av">${escapeHtml((ev.host_name || '?')[0])}</span>`;
             const hasBio = !!(hostProf && hostProf.bio);
