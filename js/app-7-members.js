@@ -1606,6 +1606,7 @@
             const today = new Date().toLocaleDateString('en-CA');
             state.scheduleFilter = date < today ? 'past' : 'upcoming';
             state.scheduleEditorDate = date;
+            (state.schedOpen || (state.schedOpen = {}))[date] = true; // 접혀 있던 날짜도 펼쳐서 보여 준다
             setGatheOTab('member');
             setMemberTab('schedule');
             gtFocus('#schedDay-' + date); // 해당 날짜 카드로(2026-10-19) — 일정표가 그려지길 기다렸다가 스크롤·강조

@@ -452,6 +452,8 @@
   줄 `.gt-slot` = 시간(`.gt-slot-time` 시작 굵게 + 「~ 끝」) · 이름과 인원(`.gt-slot-info`: `h4` = team_name‖묶음 이름, **인원 줄 `.gt-slot-meta`** 「12/30명 · 팀 0/4 · 외부 1/6 ›」/「6명 참여 ›」/「아직 신청 없음」 — 누르면 명단 패널; 팀·외부 정원은 종전 클래스 `.gt-teamcap-chip`/`.gt-guestcap-chip`(차면 `.full` 빨간 글자), 정원이 차면 이름 옆 `.gt-cap-chip.full` 「마감」) · **버튼 하나 `.gt-slot-btn`**(「신청」/내 것 `.gt-applied` 「✓ 신청함」/「마감」/「오픈 전」).
   **버튼을 누르면 줄 아래 선택지 `.gt-slot-opts`**(`gtSlotOpts(btn)` — 한 번에 한 줄만 열림): [나만 신청|내 신청 취소](`toggleSlotAttendance`) · [👥 팀으로 신청](`.gt-team-btn`, 내 진행 중 팀이 있을 때) · [+ 외부|👥 외부 N](`.gt-guest-btn`). 팀도 외부인도 없으면 선택지 없이 바로 신청(내 신청 취소는 confirm).
   묶음이 여럿이면 얇은 제목 `.gt-grp-head`, 팀 일정의 멤버·곡은 `.gt-slot-team`. 테스트는 줄을 `.gt-slot`·인원을 `.gt-slot-meta` 로 찾는다(`tests/ui-gatheo-capacity.js` 29·`ui-gatheo-guests.js` 24·`ui-gatheo-team-apply.js` 32). 캡처 scratchpad `sched/shoot.js`(`PORT/ROLE/CLOSE/MINE2/OPEN/OUT`).
+  **목록 정돈(같은 날 후속 「나열된 부분 가독성」)**: 날짜 카드 = `.gt-day#schedDay-<date>`(+`.today`·`.collapsed`) → 머리 `.gt-day-head`(큰 날짜 `b` 1.12rem + `.gt-day-d` 「D-17」/「오늘」 + 묶음 이름, 오른쪽에 접혔을 때만 보이는 상태 `.gt-day-sum`·운영진 [편집][삭제] `.gt-day-admin`(펼쳤을 때만)·화살표) → `.gt-day-body`(상태 띠·줄·바닥).
+  **가장 가까운 날짜·오늘·신청 받는 중(기간 미설정 포함)만 펼치고** 신청 전·마감·지난 날짜는 한 줄로 접는다 — 머리를 누르면 `gtDayToggle(date)`(상태는 `state.schedOpen[date]`, 다시 그려도 유지; `openScheduleForDate` 는 그 날짜를 펼침). 바닥 「전체 참여 N명 · 멤버 a · 외부 g … 명단 보기 ›」는 글자 한 줄 `.gt-day-total`(button, 명단 `.gt-day-names`), 위 전환은 작은 알약 `.gt-sched-seg`(`.on`).
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.

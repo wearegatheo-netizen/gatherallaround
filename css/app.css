@@ -2421,3 +2421,36 @@
         .gt-slot-opts.hidden { display: none; }
         .gt-slot-opts .gaa-btn { flex: 1 1 auto; white-space: nowrap; }
         @media (max-width: 400px) { .gt-slot-opts, .gt-slot-team { margin-left: 0; } }
+        /* 일정표 목록(2026-12-22): 날짜가 기준점 — 큰 날짜 머리 + D-day, 먼 날짜는 한 줄로 접힘, 바닥 「전체 참여」는 글자 한 줄, 위 전환은 작은 알약 */
+        .gt-sched-seg { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px; border-radius: 999px; background: var(--wds-gray-100); }
+        .gt-sched-seg button { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--wds-gray-600); font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+        .gt-sched-seg button.on { background: var(--wds-white); color: var(--wds-black); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+        .gt-day { margin-bottom: 12px; background: var(--wds-white); border: 1px solid var(--wds-gray-200); border-radius: 14px; overflow: hidden; }
+        .gt-day.today { border-color: var(--wds-primary); }
+        .gt-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 14px 4px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .gt-day.collapsed .gt-day-head { padding-bottom: 14px; }
+        .gt-day-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+        .gt-day-title b { font-size: 1.12rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; }
+        .gt-day-d { font-size: 0.74rem; font-weight: 800; color: var(--wds-primary); }
+        .gt-day-d.today { padding: 1px 7px; border-radius: 999px; background: var(--wds-primary); color: #fff; }
+        .gt-day-grp { font-size: 0.84rem; font-weight: 600; color: var(--wds-gray-500); }
+        .gt-day-side { display: flex; align-items: center; gap: 6px; flex: none; }
+        .gt-day-admin { display: inline-flex; gap: 4px; }
+        .gt-day-sum { display: none; font-size: 0.78rem; font-weight: 700; color: var(--wds-gray-500); white-space: nowrap; }
+        .gt-day-sum.before { color: #c46200; }
+        .gt-day.collapsed .gt-day-sum { display: inline; }
+        .gt-day.collapsed .gt-day-admin { display: none; }
+        .gt-day-chev { font-size: 1.1rem; line-height: 1; color: var(--wds-gray-400); transform: rotate(-90deg); transition: transform 0.15s; }
+        .gt-day.collapsed .gt-day-chev { transform: rotate(90deg); }
+        .gt-day.collapsed .gt-day-body { display: none; }
+        .gt-day.collapsed .gt-day-title b { font-size: 0.98rem; color: var(--wds-gray-700); }
+        .gt-day-foot { padding: 0 14px 10px; }
+        .gt-day-total { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 32px; padding: 8px 0 0; border: 0; border-top: 1px solid var(--wds-gray-100); background: transparent; font: inherit; font-size: 0.8rem; color: var(--wds-gray-600); cursor: pointer; text-align: left; }
+        .gt-day-total strong { color: var(--wds-black); font-weight: 800; }
+        .gt-day-total small { font-size: inherit; color: var(--wds-gray-500); }
+        .gt-day-total .att-arrow { color: var(--wds-primary); font-weight: 700; white-space: nowrap; }
+        .gt-day-names { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 8px; }
+        .gt-day-names > span { padding: 2px 8px; border-radius: 6px; background: var(--wds-gray-100); color: var(--wds-gray-700); font-size: 0.74rem; font-weight: 600; }
+        .gt-day-names.hidden { display: none; }
+        body.dark .gt-sched-seg button.on { background: var(--wds-gray-300); }
+        body.dark .gt-day-sum.before { color: #ffb866; }

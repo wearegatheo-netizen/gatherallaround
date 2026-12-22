@@ -1201,6 +1201,15 @@
             if (container && state.memberPanelTab === 'schedule') await renderScheduleView(container);
         }
 
+        // 일정표 날짜 카드 접기/펼치기(2026-12-22) — 누른 상태는 state.schedOpen 에 남아 다시 그려도 유지
+        function gtDayToggle(date) {
+            const el = document.getElementById('schedDay-' + date); if (!el) return;
+            const open = el.classList.contains('collapsed');
+            el.classList.toggle('collapsed', !open);
+            (state.schedOpen || (state.schedOpen = {}))[date] = open;
+            const h = el.querySelector('.gt-day-head'); if (h) h.setAttribute('aria-expanded', open);
+        }
+
         async function renderScheduleView(container, opts = {}) {
             if (!container) return false;
             if (!opts.quick) {
@@ -1241,7 +1250,7 @@
                 // 「12/21(월) 23:59」 — 종전 「12.21.오후11:59」 는 붙어 있어 읽기 어려웠다(2026-12-22)
                 return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
             };
-            const timetableDay = (date, entries) => {
+            const timetableDay = (date, entries, idx) => {
                 const isToday = date === today;
                 const isPastDate = date < today; // 지난 일정 — 신청/취소 버튼 미노출 (열람 전용)
                 const first = entries[0] || {};
@@ -1376,33 +1385,49 @@
                 const dateAttId = 'date-att-' + date;
                 const dayGuests = _dateGuests(date), dayGuestN = _guestTotal(dayGuests);
                 const totalN = allAttendeeIds.size + dayGuestN; // 멤버 + 외부인(2026-11-02)
+                // 카드 바닥 「전체 참여」는 글자 한 줄(2026-12-22 — 테두리 상자가 입력칸처럼 보이고 카드마다 줄 사이를 끊었다)
                 const attendeeSection = totalN > 0
-                    ? `<div style="padding:0 12px 8px">
-                        <button class="gaa-btn gaa-btn-xs gaa-btn-block gaa-btn-secondary" style="text-align:left;display:flex;justify-content:space-between;align-items:center" type="button" onclick="const el=document.getElementById('${dateAttId}');el.classList.toggle('hidden');this.querySelector('.att-arrow').textContent=el.classList.contains('hidden')?'▾':'▴'">
-                            <span>👥 전체 참여 <strong style="color:var(--wds-primary)">${totalN}명</strong>${dayGuestN ? `<small style="color:var(--wds-gray-500);font-weight:600"> · 멤버 ${allAttendeeIds.size} · 외부 ${dayGuestN}</small>` : ''}</span><span class="att-arrow">▾</span>
+                    ? `<div class="gt-day-foot">
+                        <button class="gt-day-total" type="button" onclick="const el=document.getElementById('${dateAttId}');el.classList.toggle('hidden');this.querySelector('.att-arrow').textContent=el.classList.contains('hidden')?'명단 보기 ›':'접기'">
+                            <span>전체 참여 <strong>${totalN}명</strong>${dayGuestN ? `<small> · 멤버 ${allAttendeeIds.size} · 외부 ${dayGuestN}</small>` : ''}</span><span class="att-arrow">명단 보기 ›</span>
                         </button>
-                        <div id="${dateAttId}" class="hidden" style="padding:6px 8px 4px;background:var(--wds-primary-light);border-radius:0 0 6px 6px;margin-top:2px;display:flex;flex-wrap:wrap;gap:3px">
-                            ${allAttendeeNames.map(n=>`<span style="background:white;border-radius:4px;padding:1px 7px;font-size:0.72rem;color:var(--wds-primary);font-weight:600">${escapeHtml(n)}</span>`).join('')}
+                        <div id="${dateAttId}" class="hidden gt-day-names">
+                            ${allAttendeeNames.map(n=>`<span>${escapeHtml(n)}</span>`).join('')}
                             ${_guestChipsHTML(dayGuests, myId)}
                         </div>
                       </div>`
                     : '';
 
-                return `<div id="schedDay-${date}" data-date="${date}" style="margin-bottom:14px;background:var(--wds-white);border:1.5px solid ${isToday?'var(--wds-primary)':'var(--wds-gray-200)'};border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,0.07)">
-                    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:${isToday?'var(--wds-primary)':'var(--wds-gray-50)'}">
-                        <div style="display:flex;align-items:center;gap:7px">
-                            ${isToday?'<span style="font-size:0.65rem;background:rgba(255,255,255,0.3);color:#fff;padding:2px 7px;border-radius:8px;font-weight:700">오늘</span>':''}
-                            <span style="font-size:0.93rem;font-weight:800;color:${isToday?'#fff':'var(--wds-gray-800)'}">${fmtDate(date)}</span>
-                            ${(gOrder.length === 1 && gOrder[0]) ? `<span style="font-size:0.8rem;font-weight:600;color:${isToday?'rgba(255,255,255,0.8)':'var(--wds-gray-500)'}">${escapeHtml(gOrder[0])}</span>` : ''}
+                // 펼침 기본값(2026-12-22): 가장 가까운 날짜·오늘·신청 받는 중인 날짜만 펼치고 나머지(신청 전·마감·지난)는 한 줄로 접는다.
+                // 사용자가 누른 상태(state.schedOpen)·바로가기로 온 날짜(scheduleEditorDate)가 우선.
+                const sigKind = sig ? sig.cls.split(' ')[0] : 'plain';
+                const autoOpen = idx === 0 || isToday || ['open','soon','urgent','plain'].includes(sigKind);
+                const so = state.schedOpen || (state.schedOpen = {});
+                const isOpen = (date in so) ? !!so[date] : (autoOpen || state.scheduleEditorDate === date);
+                const dLeft = Math.round((new Date(date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+                const dChip = isToday ? '<span class="gt-day-d today">오늘</span>' : (dLeft > 0 ? `<span class="gt-day-d">D-${dLeft}</span>` : '');
+                const sumText = sig ? sig.left.replace('신청 마감됨', '신청 마감') : '';
+
+                return `<div id="schedDay-${date}" data-date="${date}" class="gt-day${isOpen ? '' : ' collapsed'}${isToday ? ' today' : ''}">
+                    <div class="gt-day-head" role="button" tabindex="0" aria-expanded="${isOpen}" onclick="gtDayToggle('${date}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();gtDayToggle('${date}')}">
+                        <div class="gt-day-title">
+                            <b>${fmtDate(date)}</b>${dChip}
+                            ${(gOrder.length === 1 && gOrder[0]) ? `<span class="gt-day-grp">${escapeHtml(gOrder[0])}</span>` : ''}
                         </div>
-                        ${canEdit ? `<div style="display:flex;gap:4px">
-                            <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" style="${isToday?'background:rgba(255,255,255,0.15);border-color:rgba(255,255,255,0.5);color:#fff':''}" onclick="schedEditorInit('${date}');gtFocus('#schedEditor')">편집</button>
-                            <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-danger" style="${isToday?'background:rgba(255,100,100,0.15);border-color:rgba(255,100,100,0.5);color:#ffb3b3':''}" onclick="deleteScheduleDate('${date}')">삭제</button>
-                        </div>` : ''}
+                        <div class="gt-day-side">
+                            ${sumText ? `<span class="gt-day-sum ${sigKind}">${sumText}</span>` : ''}
+                            ${canEdit ? `<span class="gt-day-admin" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()">
+                                <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="schedEditorInit('${date}');gtFocus('#schedEditor')">편집</button>
+                                <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-danger" onclick="deleteScheduleDate('${date}')">삭제</button>
+                            </span>` : ''}
+                            <span class="gt-day-chev" aria-hidden="true">›</span>
+                        </div>
                     </div>
+                    <div class="gt-day-body">
                     ${sigStrip}
                     <div class="gt-slots">${groupsHtml}</div>
                     ${attendeeSection}
+                    </div>
                 </div>`;
             };
 
@@ -1411,13 +1436,13 @@
                 <div>
                     ${canEdit ? '<div id="schedEditor"></div>' : ''}
                     ${canEdit ? `<button class="gaa-btn gaa-btn-sm gaa-btn-block gaa-btn-secondary" style="margin-bottom:10px" type="button" onclick="schedEditorInit(new Date().toLocaleDateString('en-CA'));gtFocus('#schedEditor')">+ 새 일정 추가</button>` : ''}
-                    <div style="display:flex;gap:6px;margin-bottom:12px">
-                        <button type="button" class="gaa-btn gaa-btn-xs ${!showPast?'gaa-btn-primary':'gaa-btn-secondary'}" style="flex:1" onclick="state.scheduleFilter='upcoming';renderMemberPanel()">다가오는 일정</button>
-                        <button type="button" class="gaa-btn gaa-btn-xs ${showPast?'gaa-btn-primary':'gaa-btn-secondary'}" style="flex:1" onclick="state.scheduleFilter='past';renderMemberPanel()">지난 일정</button>
+                    <div class="gt-sched-seg">
+                        <button type="button" class="${!showPast?'on':''}" onclick="state.scheduleFilter='upcoming';renderMemberPanel()">다가오는 일정</button>
+                        <button type="button" class="${showPast?'on':''}" onclick="state.scheduleFilter='past';renderMemberPanel()">지난 일정</button>
                     </div>
                     ${sortedDates.length === 0
                         ? `<p style="text-align:center;color:var(--wds-gray-500);font-size:0.9rem;padding:30px 0">${showPast?'지난 일정이 없습니다.':'등록된 일정이 없습니다.'}</p>`
-                        : sortedDates.map(d => timetableDay(d, dateMap[d])).join('')}
+                        : sortedDates.map((d, i) => timetableDay(d, dateMap[d], i)).join('')}
                 </div>`;
             return true;
         }
