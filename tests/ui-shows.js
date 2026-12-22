@@ -400,6 +400,15 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
   }));
   chk('매진 공연: 예매 폼 없음', s.noForm && s.label);
 
+  // ── 10a. 지난 공연 상세: 잔여석 칸은 「매진」이 아니라 「공연 종료」
+  await p.evaluate(() => showShowsSection(['44444444-4444-4444-8444-444444444444']));
+  await p.waitForTimeout(200);
+  s = await p.evaluate(() => {
+    const cell = [...document.querySelectorAll('.cm-stats > div')].find(d => d.querySelector('small')?.textContent === '잔여석');
+    return cell ? cell.querySelector('b').textContent.trim() : null;
+  });
+  chk('지난 공연 상세: 잔여석 「공연 종료」', s === '공연 종료', s);
+
   { const g = await p.evaluate(() => { const ev = (window.dataLayer || []).filter(a => a && a[0] === 'event'); return { names: [...new Set(ev.map(a => a[1]))], params: JSON.stringify(ev.map(a => a[2])) }; });
     chk('애널리틱스: 공연 흐름 단계(show_view → show_book_open → show_book_submit) 기록, 예매번호·연락처 없음', ['show_view', 'show_book_open', 'show_book_submit'].every(n => g.names.includes(n)) && !/010-?\d{4}/.test(g.params), g.names.join(',')); }
   chk('pageerror 없음', errs.length === 0, errs.slice(0, 3).join(' | '));
