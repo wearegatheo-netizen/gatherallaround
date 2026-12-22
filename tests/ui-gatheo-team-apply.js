@@ -76,7 +76,7 @@ const FAKE_SB = `
   await p.waitForTimeout(900);
   await p.evaluate(() => setMemberTab('schedule'));
   await p.waitForTimeout(1200);
-  const slotBtnText = () => p.evaluate(() => (document.querySelector('[id^="schedDay-"] .status-badge') || {}).textContent || '');
+  const slotBtnText = () => p.evaluate(() => (document.querySelector('[id^="schedDay-"] .gt-slot-meta') || {}).textContent || '');
 
   chk('슬롯 줄에 [👥 팀] 버튼(내 진행 중 팀 있음)', await p.evaluate(() => { const b = document.querySelector('.gt-team-btn'); return !!b && /팀/.test(b.textContent); }));
   let t = await slotBtnText();
@@ -95,7 +95,7 @@ const FAKE_SB = `
   chk('시트 닫힘', await p.evaluate(() => !document.getElementById('gtSheet')));
   t = await slotBtnText();
   chk('슬롯 수 멤버 3 + 외부 2 = 5명', /5명/.test(t), t);
-  await p.evaluate(() => document.querySelector('[id^="schedDay-"] .status-badge').click());
+  await p.evaluate(() => document.querySelector('[id^="schedDay-"] .gt-slot-meta').click());
   chk('명단 팀장별: 「👑 홍길동 · 록 1팀 3」', await p.evaluate(() => { gtAttMode('leader'); const h = [...document.querySelectorAll('.gt-att-h')].map(x => x.textContent).join(' | '); return /홍길동/.test(h) && /록 1팀/.test(h) && /3/.test(h); }));
 
   // 다시 열면 모두 신청됨

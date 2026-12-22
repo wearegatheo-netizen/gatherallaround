@@ -82,16 +82,16 @@ const FAKE_SB = `
   await p.evaluate(() => setMemberTab('schedule'));
   await p.waitForTimeout(1200);
   const SEL = (fn, t) => `button[onclick*="${fn}('${DATE}','1부','${t}')"]`;
-  const row = (t) => p.evaluate(({ sel }) => { const b = document.querySelector(sel); const r = b.closest('div[style*="border-radius:8px"]'); return {
-    count: (r.querySelector('button.status-badge') || {}).textContent || '', chip: (r.querySelector('.gt-cap-chip') || {}).textContent || '',
+  const row = (t) => p.evaluate(({ sel }) => { const b = document.querySelector(sel); const r = b.closest('.gt-slot'); return {
+    count: (r.querySelector('.gt-slot-meta') || {}).textContent || '', chip: (r.querySelector('.gt-cap-chip') || {}).textContent || '',
     team: (r.querySelector('.gt-teamcap-chip') || {}).textContent || '', teamFull: !!r.querySelector('.gt-teamcap-chip.full'),
-    apply: b.textContent.trim(), applyOff: b.disabled, guestOff: (r.querySelector('.gt-guest-btn') || {}).disabled }; }, { sel: SEL('toggleSlotAttendance', t) });
+    main: ((r.querySelector('.gt-slot-btn') || {}).textContent || '').trim(), apply: b.textContent.trim(), applyOff: b.disabled, guestOff: (r.querySelector('.gt-guest-btn') || {}).disabled }; }, { sel: SEL('toggleSlotAttendance', t) });
   const toast = () => p.evaluate(() => (document.getElementById('auto-toast') || {}).textContent || '');
   const inserts = () => p.evaluate(() => window.__sbCalls.filter(c => c.table === 'schedule_attendees' && c.op === 'insert').length);
   const click = async (sel, ms = 900) => { await p.evaluate(s => document.querySelector(s).click(), sel); await p.waitForTimeout(ms); };
 
   let r = await row('19:00'), r2 = await row('20:00');
-  chk('정원 있는 슬롯: 「3/4명」(멤버 1 + 외부 2), 신청 가능', /3\/4명/.test(r.count) && r.apply === '+ 신청' && !r.applyOff && !r.chip, JSON.stringify(r));
+  chk('정원 있는 슬롯: 「3/4명」(멤버 1 + 외부 2), 신청 가능', /3\/4명/.test(r.count) && r.apply === '나만 신청' && !r.applyOff && !r.chip, JSON.stringify(r));
   chk('정원 없는 슬롯: 표시·제한 없음', !/\//.test(r2.count) && !r2.chip && !r2.applyOff, JSON.stringify(r2));
 
   // 팀으로 신청: 남은 1자리 < 미신청 팀원 2명
@@ -110,7 +110,7 @@ const FAKE_SB = `
   await click(SEL('toggleSlotAttendance', '19:00'));
   r = await row('19:00');
   chk('마지막 자리를 남이 먼저 → 신청 안 들어가고 「정원이 찼어요」', (await inserts()) === before && /정원이 찼어요/.test(await toast()), await toast());
-  chk('정원 참: 「4/4명」 + 「마감」 칩, [마감] 버튼·[+ 외부] 비활성', /4\/4명/.test(r.count) && r.chip === '마감' && r.apply === '마감' && r.applyOff && r.guestOff === true, JSON.stringify(r));
+  chk('정원 참: 「4/4명」 + 「마감」 칩, [마감] 버튼·[+ 외부] 비활성', /4\/4명/.test(r.count) && r.chip === '마감' && r.main === '마감' && r.applyOff && r.guestOff === true, JSON.stringify(r));
   if (process.env.SHOT_DIR) { await p.evaluate(() => document.querySelector('[id^="schedDay-"]').scrollIntoView()); await p.screenshot({ path: process.env.SHOT_DIR + '/cap-full.png', clip: { x: 0, y: 0, width: 420, height: 420 } }); }
   chk('정원 찬 슬롯 옆 정원 없는 슬롯은 그대로 신청 가능', !(await row('20:00')).applyOff);
 
@@ -124,10 +124,10 @@ const FAKE_SB = `
   // 정상 신청 → 마감, 내 취소는 가능
   await click(SEL('toggleSlotAttendance', '19:00'));
   r = await row('19:00');
-  chk('마지막 자리 신청 → 「4/4명」 마감, 내 버튼은 [✓ 신청함]', /4\/4명/.test(r.count) && r.chip === '마감' && r.apply === '✓ 신청함' && !r.applyOff, JSON.stringify(r));
+  chk('마지막 자리 신청 → 「4/4명」 마감, 내 버튼은 [✓ 신청함]', /4\/4명/.test(r.count) && r.chip === '마감' && r.apply === '내 신청 취소' && r.main === '✓ 신청함' && !r.applyOff, JSON.stringify(r));
   await click(SEL('toggleSlotAttendance', '19:00'));
   r = await row('19:00');
-  chk('취소 → 「3/4명」, 다시 신청 가능', /3\/4명/.test(r.count) && r.apply === '+ 신청' && !r.applyOff, JSON.stringify(r));
+  chk('취소 → 「3/4명」, 다시 신청 가능', /3\/4명/.test(r.count) && r.apply === '나만 신청' && !r.applyOff, JSON.stringify(r));
 
   // ── 팀 정원(21:00 = 1팀, 남의 팀이 이미 신청)
   const K21 = 'slot|1부|21:00';
@@ -173,7 +173,7 @@ const FAKE_SB = `
   let ins = await p.evaluate(() => window.__sbCalls.filter(c => c.table === 'schedules' && c.op === 'insert').pop().payload.map(x => x.start_time + ':' + x.capacity + ':' + x.team_capacity).join(','));
   chk('저장: 비우면 null(제한 없음), 적으면 그 수(인원·팀 따로)', ins === '19:00:null:2,20:00:6:null,21:00:null:1', ins);
   r = await row('19:00'); r2 = await row('20:00');
-  chk('저장 뒤 화면: 19:00 제한 없음 · 20:00 「정원 6명」', !/\//.test(r.count) && r.team === '팀 0/2' && r2.chip === '정원 6명', JSON.stringify([r, r2]));
+  chk('저장 뒤 화면: 19:00 제한 없음 · 20:00 「정원 6명」', /^3명 참여/.test(r.count) && r.team === '팀 0/2' && /0\/6명/.test(r2.count), JSON.stringify([r, r2]));
 
   // ── 외부인 상한(2026-12-02): 20:00 슬롯에 외부인 3명까지 — 남이 2명 적어 둠 ──
   await p.evaluate(async ({ d, o }) => { const T = window.__T; const k2 = 'slot|1부|20:00';

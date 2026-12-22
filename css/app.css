@@ -2385,10 +2385,39 @@
         input.gaa-copy-input { width: 100%; box-sizing: border-box; height: 46px; padding: 0 12px; border: 1px solid var(--wds-gray-300); border-radius: 10px; background: var(--wds-gray-50, #f7f8fa); color: var(--wds-black); font-size: 16px; font-family: inherit; margin: 0; }
         body.dark input.gaa-copy-input { background: #1f2227; border-color: #3a3f47; color: #f1f3f5; }
 
-        /* 일정표 슬롯 줄 정리(2026-12-22): 팀·외부 정원은 작은 회색 글자 한 묶음, 내 신청은 파란 표시 */
-        .gt-cap-sub { display: inline-flex; align-items: center; font-size: 0.74rem; font-weight: 600; color: var(--wds-gray-500); white-space: nowrap; }
-        .gt-cap-sub > span + span::before { content: '·'; margin: 0 5px; color: var(--wds-gray-400); font-weight: 400; }
-        .gt-cap-sub .full { color: #e74c3c; font-weight: 700; }
-        .gt-slot-name { font-size: 0.86rem; font-weight: 700; color: var(--wds-gray-800); }
-        .gaa-btn.gt-applied { background: rgba(51,102,255,0.1); border: 1px solid rgba(51,102,255,0.35); color: var(--wds-primary); font-weight: 700; }
-        body.dark .gaa-btn.gt-applied { background: rgba(92,135,255,0.18); border-color: rgba(92,135,255,0.5); color: #8fb0ff; }
+        /* 일정표 카드 목록형(2026-12-22): 신청 상태 띠 · 줄 = 시간/이름·인원/버튼 하나 · 버튼 아래 선택지 */
+        .gt-sig { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 10px 14px 2px; padding: 9px 12px; border-radius: 10px; font-size: 0.82rem; font-weight: 700; background: var(--wds-gray-100); color: var(--wds-gray-700); }
+        .gt-sig small { font-size: 0.76rem; font-weight: 600; opacity: 0.85; white-space: nowrap; }
+        .gt-sig em { font-style: normal; font-weight: 600; opacity: 0.8; }
+        .gt-sig.open { background: #eaf7f0; color: #0a7d4f; }
+        .gt-sig.soon, .gt-sig.before { background: #fff3e0; color: #c46200; }
+        .gt-sig.urgent { background: #fdecea; color: #d63a2a; }
+        .gt-sig.past, .gt-sig.closed, .gt-sig.plain { background: var(--wds-gray-100); color: var(--wds-gray-600); }
+        body.dark .gt-sig.open { background: rgba(0,184,148,0.16); color: #5fd6b3; }
+        body.dark .gt-sig.soon, body.dark .gt-sig.before { background: rgba(224,112,0,0.2); color: #ffb866; }
+        body.dark .gt-sig.urgent { background: rgba(231,76,60,0.2); color: #ff9c90; }
+        .gt-slots { padding: 2px 14px 4px; }
+        .gt-grp-head { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.76rem; font-weight: 800; color: var(--wds-gray-500); letter-spacing: 0.02em; }
+        .gt-slot { padding: 13px 0; border-top: 1px solid var(--wds-gray-100); }
+        .gt-slots > div:first-child > .gt-slot:first-child, .gt-grp-head + .gt-slot { border-top: 0; }
+        .gt-slot-main { display: flex; align-items: center; gap: 12px; }
+        .gt-slot-time { width: 52px; flex-shrink: 0; }
+        .gt-slot-time b { display: block; font-size: 1.02rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; line-height: 1.25; }
+        .gt-slot-time i { font-style: normal; font-size: 0.74rem; color: var(--wds-gray-500); }
+        .gt-slot-info { flex: 1; min-width: 0; }
+        .gt-slot-info h4 { margin: 0 0 2px; font-size: 0.95rem; font-weight: 700; color: var(--wds-black); line-height: 1.35; overflow-wrap: anywhere; }
+        .gt-slot-meta { display: inline-flex; align-items: center; flex-wrap: wrap; min-height: 28px; margin: -3px 0; padding: 0; border: 0; background: none; font: inherit; font-size: 0.79rem; font-weight: 500; color: var(--wds-gray-600); text-align: left; cursor: pointer; }
+        span.gt-slot-meta { cursor: default; }
+        .gt-slot-meta b { color: var(--wds-black); font-weight: 700; }
+        .gt-slot-meta i { font-style: normal; color: var(--wds-gray-400); margin: 0 5px; }
+        .gt-slot-meta .full { color: #e74c3c; font-weight: 700; }
+        .gt-slot-caret { margin-left: 5px; color: var(--wds-gray-400); }
+        .gt-cap-chip.full { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 5px; font-size: 0.68rem; font-weight: 700; color: #e74c3c; background: #fdecea; vertical-align: 1px; }
+        .gaa-btn.gt-slot-btn { flex-shrink: 0; min-width: 64px; height: 36px; padding: 0 13px; border-radius: 9px; font-size: 0.84rem; font-weight: 700; white-space: nowrap; }
+        .gaa-btn.gt-applied { background: rgba(51,102,255,0.1); border: 1px solid transparent; color: var(--wds-primary); font-weight: 700; }
+        body.dark .gaa-btn.gt-applied { background: rgba(92,135,255,0.18); color: #8fb0ff; }
+        .gt-slot-team { margin: 8px 0 0 64px; }
+        .gt-slot-opts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 64px; }
+        .gt-slot-opts.hidden { display: none; }
+        .gt-slot-opts .gaa-btn { flex: 1 1 auto; white-space: nowrap; }
+        @media (max-width: 400px) { .gt-slot-opts, .gt-slot-team { margin-left: 0; } }

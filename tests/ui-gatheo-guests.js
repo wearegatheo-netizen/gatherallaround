@@ -69,14 +69,14 @@ const FAKE_SB = `
   await p.waitForTimeout(900);
   await p.evaluate(() => setMemberTab('schedule'));
   await p.waitForTimeout(1200);
-  const slotBtnText = () => p.evaluate(() => (document.querySelector('[id^="schedDay-"] .status-badge') || {}).textContent || '');
+  const slotBtnText = () => p.evaluate(() => (document.querySelector('[id^="schedDay-"] .gt-slot-meta') || {}).textContent || '');
 
   // 1. 슬롯 수 = 멤버 2 + 외부 2
   let t = await slotBtnText();
   chk('슬롯 참여 수가 멤버+외부 합산(4명 · 외부 2)', /4명/.test(t) && /외부 2/.test(t), t);
   chk('내 외부인 신청이 없으면 [+ 외부] 버튼', await p.evaluate(() => { const b = document.querySelector('.gt-guest-btn'); return !!b && !b.classList.contains('mine') && b.textContent.trim() === '+ 외부'; }));
   // 명단 열기 → 외부 칩
-  await p.evaluate(() => document.querySelector('[id^="schedDay-"] .status-badge').click());
+  await p.evaluate(() => document.querySelector('[id^="schedDay-"] .gt-slot-meta').click());
   chk('명단에 외부 참여 묶음(총 2) + 「친구A, 친구B · 김영희」 칩', await p.evaluate(() => { const g = document.querySelector('.gt-att-guests'); return !!g && /외부 참여/.test(g.textContent) && /2/.test(g.querySelector('.gt-att-h b').textContent) && /친구A, 친구B/.test(g.textContent) && /김영희/.test(g.textContent); }));
   chk('전체 참여 4명 · 멤버 2 · 외부 2', await p.evaluate(() => { const b = [...document.querySelectorAll('[id^="schedDay-"] button')].find(x => /전체 참여/.test(x.textContent)); return !!b && /4명/.test(b.textContent) && /멤버 2/.test(b.textContent) && /외부 2/.test(b.textContent); }));
 
@@ -94,7 +94,7 @@ const FAKE_SB = `
   t = await slotBtnText();
   chk('슬롯 수 5명 · 외부 3 으로 갱신', /5명/.test(t) && /외부 3/.test(t), t);
   chk('내 버튼이 「👥 외부 1」(수정 모드)', await p.evaluate(() => { const b = document.querySelector('.gt-guest-btn'); return !!b && b.classList.contains('mine') && /외부 1/.test(b.textContent); }));
-  await p.evaluate(() => document.querySelector('[id^="schedDay-"] .status-badge').click());
+  await p.evaluate(() => document.querySelector('[id^="schedDay-"] .gt-slot-meta').click());
   chk('명단 외부 칩 2줄, 내 것은 .me', await p.evaluate(() => { const c = document.querySelectorAll('.gt-att-guests .gt-att-chip.guest'); return c.length === 2 && [...c].some(x => x.classList.contains('me') && /동생/.test(x.textContent) && /홍길동/.test(x.textContent)); }));
   chk('전체 참여 5명 · 멤버 2 · 외부 3', await p.evaluate(() => { const b = [...document.querySelectorAll('[id^="schedDay-"] button')].find(x => /전체 참여/.test(x.textContent)); return !!b && /5명/.test(b.textContent) && /외부 3/.test(b.textContent); }));
 
@@ -120,7 +120,7 @@ const FAKE_SB = `
   chk('허용 날짜: 머리줄 「👥 외부인 참여 가능」 칩', await p.evaluate(() => /외부인 참여 가능/.test(document.querySelector('[id^="schedDay-"]').textContent)));
   await p.evaluate(() => { state.schedules.forEach(x => x.allow_guests = false); renderMemberPanel(); });
   await p.waitForTimeout(900);
-  chk('받지 않는 날짜: [+ 외부] 버튼·칩 없음, 기존 외부 2명은 그대로 합산', await p.evaluate(() => { const d = document.querySelector('[id^="schedDay-"]'); return !document.querySelector('.gt-guest-btn') && !/외부인 참여 가능/.test(d.textContent) && /4명/.test(d.querySelector('.status-badge').textContent); }));
+  chk('받지 않는 날짜: [+ 외부] 버튼·칩 없음, 기존 외부 2명은 그대로 합산', await p.evaluate(() => { const d = document.querySelector('[id^="schedDay-"]'); return !document.querySelector('.gt-guest-btn') && !/외부인 참여 가능/.test(d.textContent) && /4명/.test(d.querySelector('.gt-slot-meta').textContent); }));
   await p.evaluate(() => { state.schedules.forEach(x => delete x.allow_guests); renderMemberPanel(); });
   await p.waitForTimeout(900);
   chk('컬럼 없음(마이그레이션 전): 종전처럼 허용', await p.evaluate(() => !!document.querySelector('.gt-guest-btn')));
