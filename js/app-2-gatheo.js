@@ -1417,10 +1417,10 @@
 
                 return `<div id="schedDay-${date}" data-date="${date}" class="gt-day t-${dayType}${isOpen ? '' : ' collapsed'}${isToday ? ' today' : ''}" data-type="${dayType}">
                     <div class="gt-day-head" role="button" tabindex="0" aria-expanded="${isOpen}" onclick="gtDayToggle('${date}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();gtDayToggle('${date}')}">
-                        <div class="gt-day-cal${dow === 0 ? ' sun' : dow === 6 ? ' sat' : ''}" aria-hidden="true"><i>${parseInt(date.split('-')[1])}월</i><b>${parseInt(date.split('-')[2])}</b></div>
+                        <div class="gt-day-cal${dow === 0 ? ' sun' : dow === 6 ? ' sat' : ''}" aria-hidden="true"><i>${'일월화수목금토'[dow]}요일</i><b>${parseInt(date.split('-')[2])}</b></div>
                         <div class="gt-day-title" aria-label="${fmtDate(date)}">
                             <div class="gt-day-l1"><span class="gt-day-type">${escapeHtml(dayMain)}</span>${dayRest ? `<span class="gt-day-rest">+ ${escapeHtml(dayRest)}</span>` : ''}</div>
-                            <div class="gt-day-grp"><b>${'일월화수목금토'[dow]}요일</b>${dChip}</div>
+                            <div class="gt-day-grp">${dChip}${sig ? `<span class="gt-day-sub">${sig.left.replace('신청 마감됨', '신청 마감')}</span>` : ''}</div>
                         </div>
                         <div class="gt-day-side">
                             ${sumText ? `<span class="gt-day-sum ${sigKind}">${sumText}</span>` : ''}
@@ -1450,7 +1450,12 @@
                     </div>
                     ${sortedDates.length === 0
                         ? `<p style="text-align:center;color:var(--wds-gray-500);font-size:0.9rem;padding:30px 0">${showPast?'지난 일정이 없습니다.':'등록된 일정이 없습니다.'}</p>`
-                        : sortedDates.map((d, i) => timetableDay(d, dateMap[d], i)).join('')}
+                        : sortedDates.map((d, i) => {
+                            // 월 머리(2026-12-22): 달이 바뀌는 자리에 넣고 스크롤하면 앱 바 아래에 붙어 남는다(.gt-month sticky)
+                            const ym = d.slice(0, 7), prev = i ? sortedDates[i - 1].slice(0, 7) : '';
+                            const head = ym !== prev ? `<div class="gt-month" data-ym="${ym}"><b>${parseInt(ym.slice(5))}월</b><span>${ym.slice(0, 4)}</span></div>` : '';
+                            return head + timetableDay(d, dateMap[d], i);
+                        }).join('')}
                 </div>`;
             return true;
         }

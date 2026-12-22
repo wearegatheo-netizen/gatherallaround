@@ -1193,7 +1193,7 @@
         .team-slot { background: var(--wds-gray-100); border: 1px solid var(--wds-gray-300); padding: 2px 8px; border-radius: 6px; font-size: 0.75rem; display: flex; align-items: center; gap: 3px; }
         .team-slot strong { color: var(--wds-primary); font-size: 0.7rem; font-weight: 700; }
         /* 멤버 목록 탭 — 마이페이지 항목과 분리해서 크기 축소 */
-        #memberPanelView { width: 100%; box-sizing: border-box; overflow: hidden; }
+        #memberPanelView { width: 100%; box-sizing: border-box; overflow: hidden; overflow: clip; } /* clip: 넘침은 종전처럼 자르되 스크롤 상자를 만들지 않아 안쪽 sticky(일정표 월 띠)가 동작 */
         #memberPanelList { width: 100%; box-sizing: border-box; }
         #memberPanelView .my-res-list { gap: 6px; }
         #memberPanelView .my-res-item { padding: 8px 12px; }
@@ -2473,3 +2473,13 @@
         .gt-day-l1 { flex-wrap: wrap; gap: 4px 7px; }
         .gt-day-type { padding: 3px 10px; border-radius: 8px; background: var(--day-bg); color: var(--day-c); font-size: 0.98rem; font-weight: 800; letter-spacing: -0.01em; }
         .gt-day-rest { font-size: 0.82rem; font-weight: 600; color: var(--wds-gray-500); }
+        /* 월 머리(2026-12-22): 스크롤해도 그 달 이름이 앱 바 아래에 남는다 — 타일은 요일·일 */
+        .gt-month { position: sticky; top: var(--gt-month-top, 54px); z-index: 5; display: flex; align-items: baseline; gap: 6px; margin: 0 -2px 10px; padding: 9px 4px 8px; background: var(--gt-month-bg, var(--wds-gray-50)); box-shadow: 0 0 0 100vmax var(--gt-month-bg, var(--wds-gray-50)); clip-path: inset(0 -100vmax); border-bottom: 1px solid var(--wds-gray-200); }
+        .gt-month b { font-size: 1.15rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; }
+        .gt-month span { font-size: 0.8rem; font-weight: 600; color: var(--wds-gray-500); }
+        .gt-day + .gt-month { margin-top: 20px; }
+        .gt-day-cal i { font-size: 0.74rem; }
+        .gt-day.collapsed .gt-day-cal i { font-size: 0.7rem; }
+        .gt-day-sub { font-size: 0.8rem; font-weight: 600; color: var(--wds-gray-500); }
+        .gt-day:not(.collapsed) .gt-day-sub { display: none; }
+        .gt-day.collapsed .gt-day-sum { display: none; }
