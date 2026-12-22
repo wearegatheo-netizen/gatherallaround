@@ -2384,3 +2384,11 @@
         .gaa-copy-note { font-size: 0.86rem; line-height: 1.55; color: var(--wds-gray-600); margin: 2px 0 10px; }
         input.gaa-copy-input { width: 100%; box-sizing: border-box; height: 46px; padding: 0 12px; border: 1px solid var(--wds-gray-300); border-radius: 10px; background: var(--wds-gray-50, #f7f8fa); color: var(--wds-black); font-size: 16px; font-family: inherit; margin: 0; }
         body.dark input.gaa-copy-input { background: #1f2227; border-color: #3a3f47; color: #f1f3f5; }
+
+        /* 일정표 슬롯 줄 정리(2026-12-22): 팀·외부 정원은 작은 회색 글자 한 묶음, 내 신청은 파란 표시 */
+        .gt-cap-sub { display: inline-flex; align-items: center; font-size: 0.74rem; font-weight: 600; color: var(--wds-gray-500); white-space: nowrap; }
+        .gt-cap-sub > span + span::before { content: '·'; margin: 0 5px; color: var(--wds-gray-400); font-weight: 400; }
+        .gt-cap-sub .full { color: #e74c3c; font-weight: 700; }
+        .gt-slot-name { font-size: 0.86rem; font-weight: 700; color: var(--wds-gray-800); }
+        .gaa-btn.gt-applied { background: rgba(51,102,255,0.1); border: 1px solid rgba(51,102,255,0.35); color: var(--wds-primary); font-weight: 700; }
+        body.dark .gaa-btn.gt-applied { background: rgba(92,135,255,0.18); border-color: rgba(92,135,255,0.5); color: #8fb0ff; }

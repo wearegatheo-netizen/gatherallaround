@@ -124,7 +124,7 @@ const FAKE_SB = `
   // 정상 신청 → 마감, 내 취소는 가능
   await click(SEL('toggleSlotAttendance', '19:00'));
   r = await row('19:00');
-  chk('마지막 자리 신청 → 「4/4명」 마감, 내 버튼은 [✓ 취소]', /4\/4명/.test(r.count) && r.chip === '마감' && r.apply === '✓ 취소' && !r.applyOff, JSON.stringify(r));
+  chk('마지막 자리 신청 → 「4/4명」 마감, 내 버튼은 [✓ 신청함]', /4\/4명/.test(r.count) && r.chip === '마감' && r.apply === '✓ 신청함' && !r.applyOff, JSON.stringify(r));
   await click(SEL('toggleSlotAttendance', '19:00'));
   r = await row('19:00');
   chk('취소 → 「3/4명」, 다시 신청 가능', /3\/4명/.test(r.count) && r.apply === '+ 신청' && !r.applyOff, JSON.stringify(r));

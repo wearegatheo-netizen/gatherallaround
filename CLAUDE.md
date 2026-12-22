@@ -447,6 +447,9 @@
   ③ 커뮤니티 안내 알림창(이미 신청·사용 요청 보냄·사진 업로드 실패·상태 변경 실패) → 토스트. ④ **자동 복사가 막힌 브라우저의 `prompt` → `gaaCopySheet(text, title)`**(`js/app-1-core.js`, `#gaaCopySheet` — 다른 시트 위에 따로 뜨고 열린 시트를 닫지 않음, [복사]=`execCommand('copy')` 시도): 공유 링크 6곳·포털 전화번호. 새 복사 기능의 폴백은 이 부품을 쓸 것.
   ⑤ 쓰이지 않던 `quickAddNotice`(입력창 2번짜리 공지 작성 — 부르는 곳 없음) 삭제. ⑥ 합주팀 [입금 확인] 금액 입력은 `bandDepositSheet(id)` 시트(`#bandDepAmt`, 숫자만, 오류 `#bandDepResult`) → `bandMarkDepositPaid(id, btn, amount)`. 남은 `prompt` 는 서식 편집기 링크 주소(`rteLink`) 하나.
   테스트 `tests/ui-gatheo-blocks.js`(48)·`tests/ui-band-slots.js`·`tests/ui-community-apps.js`(30).
+- **일정표 슬롯 줄 가독성(2026-12-22, 「가독성이 좋은가?」 → 시안 승인 뒤 배포)**: ① 숫자는 「🙋 12/30명」 칩 하나 + 작은 회색 글자 묶음 `.gt-cap-sub`(「팀 0/4 · 외부 1/6」 — 클래스 `.gt-teamcap-chip`/`.gt-guestcap-chip` 는 그대로, 차면 `.full` 빨간 글자), 외부인 상한 칩이 있는 줄은 인원 칩의 「· 외부 N」 생략(같은 숫자 반복).
+  ② 직접 적은 이름(팀 멤버·곡 없는 줄 — 「뒤풀이」 등)은 시간 옆 `.gt-slot-name` 한 번만, 묶음 제목과 같으면 생략(팀 일정의 이름·멤버·곡 블록은 그대로). ③ 내 신청은 빨간 [✓ 취소] 대신 파란 **[✓ 신청함]**(`.gt-applied`, 누르면 confirm 뒤 취소), 새 신청 버튼 라벨은 마감 「마감」·시작 전 「오픈 전」.
+  ④ 신청 시각 표기 `fmtDT` = 「12/21(월) 23:59」. ⑤ 날짜 머리 「N그룹 · N슬롯」은 편집 권한자(`canEdit`)에게만. 캡처 scratchpad `sched/shoot.js`(`PORT/ROLE/OUT`), 테스트 `tests/ui-gatheo-capacity.js`(29).
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.
