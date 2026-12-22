@@ -1288,7 +1288,8 @@
                     const attendeeList = grpAttendees.length
                         ? `<div id="${gnId}" class="hidden" style="margin-top:6px">${_attPanelHTML(grpAttendees.filter(pid => memberMap[pid]), { myId, teamId: null })}</div>`
                         : '';
-                    const header = (gn && (gOrder.length > 1 || grpAttendees.length)) ? `<div class="gt-grp-head"><span>${escapeHtml(gn)}</span>${countBadge}</div>${attendeeList}` : '';
+                    const namedRows = gMap[gn].some(x => x.team_name && x.team_name.trim() !== gn.trim()); // 줄 이름이 묶음 이름과 같기만 하면 제목을 또 적지 않는다
+                    const header = (gn && ((gOrder.length > 1 && namedRows) || grpAttendees.length)) ? `<div class="gt-grp-head"><span>${escapeHtml(gn)}</span>${countBadge}</div>${attendeeList}` : '';
                     const rows = gMap[gn].map(s => {
                         const timeStr = s.start_time + (s.end_time ? ` ~ ${s.end_time}` : '');
                         const members = (s.members||[]).map(m => {
