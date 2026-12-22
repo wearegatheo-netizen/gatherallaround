@@ -2474,9 +2474,9 @@
         .gt-day-type { padding: 3px 10px; border-radius: 8px; background: var(--day-bg); color: var(--day-c); font-size: 0.98rem; font-weight: 800; letter-spacing: -0.01em; }
         .gt-day-rest { font-size: 0.82rem; font-weight: 600; color: var(--wds-gray-500); }
         /* 월 머리(2026-12-22): 스크롤해도 그 달 이름이 앱 바 아래에 남는다 — 타일은 요일·일 */
-        .gt-month { position: sticky; top: var(--gt-month-top, 54px); z-index: 5; display: flex; align-items: baseline; gap: 6px; margin: 0 -2px 10px; padding: 9px 4px 8px; background: var(--gt-month-bg, var(--wds-gray-50)); box-shadow: 0 0 0 100vmax var(--gt-month-bg, var(--wds-gray-50)); clip-path: inset(0 -100vmax); border-bottom: 1px solid var(--wds-gray-200); }
-        .gt-month b { font-size: 1.15rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; }
-        .gt-month span { font-size: 0.8rem; font-weight: 600; color: var(--wds-gray-500); }
+        .gt-month { position: sticky; top: var(--gt-month-top, 54px); z-index: 5; display: flex; align-items: baseline; gap: 7px; margin: 0 0 12px; padding: 9px 14px; border-radius: 10px; background: var(--wds-black); color: var(--wds-white); /* 진한 띠 — 두 모드에서 자동 반전 */ }
+        .gt-month b { font-size: 1.2rem; font-weight: 800; color: inherit; letter-spacing: -0.01em; }
+        .gt-month span { font-size: 0.82rem; font-weight: 600; color: inherit; opacity: 0.6; }
         .gt-day + .gt-month { margin-top: 20px; }
         .gt-day-cal i { font-size: 0.74rem; }
         .gt-day.collapsed .gt-day-cal i { font-size: 0.7rem; }
