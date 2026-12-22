@@ -1407,14 +1407,20 @@
                 const dLeft = Math.round((new Date(date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
                 const dChip = isToday ? '<span class="gt-day-d today">오늘</span>' : (dLeft > 0 ? `<span class="gt-day-d">D-${dLeft}</span>` : '');
                 const dow = new Date(date + 'T00:00:00').getDay();
+                // 일정 종류(2026-12-22 「자유합주인지 정기합주인지 구분」): 묶음 이름에 「정기」/「자유」 가 있으면 그 종류 — 타일 띠·종류 알약 색이 달라진다
+                const gNames = gOrder.filter(Boolean);
+                const typeOf = (n) => /정기/.test(n) ? 'reg' : /자유/.test(n) ? 'free' : '';
+                const mainName = gNames.find(typeOf) || gNames[0] || '일정';
+                const dayType = typeOf(mainName) || 'etc';
+                const dayMain = mainName, dayRest = gNames.filter(n => n !== mainName).join(' · ');
                 const sumText = sig ? sig.left.replace('신청 마감됨', '신청 마감') : '';
 
-                return `<div id="schedDay-${date}" data-date="${date}" class="gt-day${isOpen ? '' : ' collapsed'}${isToday ? ' today' : ''}">
+                return `<div id="schedDay-${date}" data-date="${date}" class="gt-day t-${dayType}${isOpen ? '' : ' collapsed'}${isToday ? ' today' : ''}" data-type="${dayType}">
                     <div class="gt-day-head" role="button" tabindex="0" aria-expanded="${isOpen}" onclick="gtDayToggle('${date}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();gtDayToggle('${date}')}">
                         <div class="gt-day-cal${dow === 0 ? ' sun' : dow === 6 ? ' sat' : ''}" aria-hidden="true"><i>${parseInt(date.split('-')[1])}월</i><b>${parseInt(date.split('-')[2])}</b></div>
                         <div class="gt-day-title" aria-label="${fmtDate(date)}">
-                            <div class="gt-day-l1"><b>${'일월화수목금토'[dow]}요일</b>${dChip}</div>
-                            <div class="gt-day-grp">${(gOrder.length === 1 && gOrder[0]) ? escapeHtml(gOrder[0]) : escapeHtml(gOrder.filter(Boolean).join(' · ') || '일정')}</div>
+                            <div class="gt-day-l1"><span class="gt-day-type">${escapeHtml(dayMain)}</span>${dayRest ? `<span class="gt-day-rest">+ ${escapeHtml(dayRest)}</span>` : ''}</div>
+                            <div class="gt-day-grp"><b>${'일월화수목금토'[dow]}요일</b>${dChip}</div>
                         </div>
                         <div class="gt-day-side">
                             ${sumText ? `<span class="gt-day-sum ${sigKind}">${sumText}</span>` : ''}

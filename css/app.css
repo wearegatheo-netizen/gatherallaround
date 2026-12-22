@@ -2430,10 +2430,10 @@
         .gt-day-head { display: flex; align-items: center; gap: 12px; padding: 14px 14px 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
         .gt-day.collapsed .gt-day-head { padding-bottom: 14px; }
         .gt-day-title { flex: 1; min-width: 0; }
-        .gt-day-title b { font-size: 1.08rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; }
-        .gt-day-d { padding: 2px 8px; border-radius: 999px; background: var(--wds-primary-light); color: var(--wds-primary); font-size: 0.72rem; font-weight: 800; }
-        .gt-day-d.today { background: var(--wds-primary); color: #fff; }
-        .gt-day-grp { margin-top: 2px; font-size: 0.84rem; font-weight: 600; color: var(--wds-gray-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .gt-day-title b { font-weight: 700; }
+        .gt-day-d { font-size: 0.78rem; font-weight: 800; color: var(--day-c); }
+        .gt-day-d.today { padding: 1px 7px; border-radius: 999px; background: var(--day-c); color: #fff; }
+        .gt-day-grp { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-size: 0.86rem; color: var(--wds-gray-600); }
         .gt-day-side { display: flex; align-items: center; gap: 6px; flex: none; }
         .gt-day-admin { display: inline-flex; gap: 4px; }
         .gt-day-sum { display: none; font-size: 0.78rem; font-weight: 700; color: var(--wds-gray-500); white-space: nowrap; }
@@ -2443,7 +2443,7 @@
         .gt-day-chev { font-size: 1.1rem; line-height: 1; color: var(--wds-gray-400); transform: rotate(-90deg); transition: transform 0.15s; }
         .gt-day.collapsed .gt-day-chev { transform: rotate(90deg); }
         .gt-day.collapsed .gt-day-body { display: none; }
-        .gt-day.collapsed .gt-day-title b { font-size: 0.98rem; color: var(--wds-gray-700); }
+        .gt-day.collapsed .gt-day-title b { font-weight: 700; }
         .gt-day-foot { padding: 0 14px 10px; }
         .gt-day-total { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 32px; padding: 8px 0 0; border: 0; border-top: 1px solid var(--wds-gray-100); background: transparent; font: inherit; font-size: 0.8rem; color: var(--wds-gray-600); cursor: pointer; text-align: left; }
         .gt-day-total strong { color: var(--wds-black); font-weight: 800; }
@@ -2455,11 +2455,21 @@
         body.dark .gt-sched-seg button.on { background: var(--wds-gray-300); }
         body.dark .gt-day-sum.before { color: #ffb866; }
         /* 날짜 타일(2026-12-22 「키우기보다 잘 보이게」): 달력 한 장 모양 — 월 작게·일 크게. 접힌 날짜는 회색 타일 */
-        .gt-day-cal { flex: none; width: 58px; display: flex; flex-direction: column; align-items: stretch; text-align: center; border-radius: 12px; overflow: hidden; border: 1.5px solid var(--wds-primary); background: var(--wds-white); line-height: 1; }
-        .gt-day-cal i { font-style: normal; padding: 5px 0 4px; background: var(--wds-primary); color: #fff; font-size: 0.86rem; font-weight: 800; }
+        .gt-day-cal { flex: none; width: 58px; display: flex; flex-direction: column; align-items: stretch; text-align: center; border-radius: 12px; overflow: hidden; border: 1.5px solid var(--day-c); background: var(--wds-white); line-height: 1; }
+        .gt-day-cal i { font-style: normal; padding: 5px 0 4px; background: var(--day-c); color: #fff; font-size: 0.86rem; font-weight: 800; }
         .gt-day-cal b { padding: 6px 0 7px; font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; color: var(--wds-black); }
         .gt-day-l1 { display: flex; align-items: center; gap: 7px; }
-        .gt-day.collapsed .gt-day-cal { width: 50px; border-color: var(--wds-gray-300); }
-        .gt-day.collapsed .gt-day-cal i { background: var(--wds-gray-300); color: var(--wds-gray-800); font-size: 0.8rem; padding: 4px 0 3px; }
+        .gt-day.collapsed .gt-day-cal { width: 50px; opacity: 0.6; }
+        .gt-day.collapsed .gt-day-cal i { font-size: 0.8rem; padding: 4px 0 3px; }
         .gt-day.collapsed .gt-day-cal b { font-size: 1.15rem; padding: 5px 0 6px; color: var(--wds-gray-700); }
-        .gt-day.collapsed .gt-day-d { background: var(--wds-gray-100); color: var(--wds-gray-600); }
+        .gt-day.collapsed .gt-day-d { opacity: 0.8; }
+        /* 일정 종류 색(2026-12-22): 정기합주 = 파랑, 자유합주 = 보라, 그 밖 = 회색 — 타일 띠·종류 알약·D-day 가 같은 색 */
+        .gt-day { --day-c: #5b6472; --day-bg: var(--wds-gray-100); }
+        .gt-day.t-reg { --day-c: var(--wds-primary); --day-bg: var(--wds-primary-light); }
+        .gt-day.t-free { --day-c: #7c3aed; --day-bg: #f1eafe; }
+        body.dark .gt-day.t-free { --day-c: #a78bfa; --day-bg: rgba(124,58,237,0.24); }
+        body.dark .gt-day { --day-bg: var(--wds-gray-200); }
+        body.dark .gt-day.t-etc { --day-c: #8a93a3; }
+        .gt-day-l1 { flex-wrap: wrap; gap: 4px 7px; }
+        .gt-day-type { padding: 3px 10px; border-radius: 8px; background: var(--day-bg); color: var(--day-c); font-size: 0.98rem; font-weight: 800; letter-spacing: -0.01em; }
+        .gt-day-rest { font-size: 0.82rem; font-weight: 600; color: var(--wds-gray-500); }
