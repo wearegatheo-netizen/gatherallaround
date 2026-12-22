@@ -2047,17 +2047,18 @@
         }
 
         // 가입 신청 카드 [입금 확인]: 보증금(1개월분) 입금일을 오늘로 기록(금액이 비어 있으면 묻는다) — 승인은 입금 확인 뒤가 원칙(2026-11-07)
-        async function bandMarkDepositPaid(id, btn) {
+        // 금액이 비어 있으면 시트에서 금액을 받는다(2026-12-22, 종전 브라우저 입력창) — amount 를 주면 그 금액으로 바로 기록
+        async function bandMarkDepositPaid(id, btn, amount) {
             if (!supabaseClient || !isBandAdmin()) return;
             const t = ((state.bandAdminCache || {}).teams || []).find(x => x.id === id) || {};
             const upd = { band_deposit_paid_at: bandTodayStr() };
             if (!t.band_deposit) {
-                const raw = prompt('보증금(1개월분) 금액을 원 단위로 적어주세요.', t.band_fee ? String(t.band_fee) : '');
-                if (raw === null) return;
-                const n = parseInt(String(raw).replace(/\D/g, ''), 10);
-                if (!(n > 0)) { showToast('금액을 숫자로 적어주세요.'); return; }
+                if (amount == null) { bandDepositSheet(id); return; }
+                const n = parseInt(String(amount).replace(/\D/g, ''), 10);
+                if (!(n > 0) || n > 100000000) { const r = document.getElementById('bandDepResult'); if (r) r.textContent = '금액을 숫자로 적어주세요. (예: 250000)'; else showToast('금액을 숫자로 적어주세요.'); return; }
                 upd.band_deposit = n;
                 if (!t.band_fee) upd.band_fee = n;
+                gtSheetClose();
             }
             _bandBusy(btn, true, '저장 중…');
             try {
@@ -2066,6 +2067,16 @@
                 showToast('보증금 입금을 확인으로 기록했습니다. 이제 [승인]을 눌러주세요.');
                 renderBandAdminTab();
             } finally { _bandBusy(btn, false); }
+        }
+        function bandDepositSheet(id) {
+            const t = ((state.bandAdminCache || {}).teams || []).find(x => x.id === id) || {};
+            const nm = t.band_name_kr || t.name || '이 팀';
+            gtSheetOpen('보증금 입금 확인', `<p style="font-size:0.9rem;line-height:1.6;margin:2px 0 12px;color:var(--wds-gray-800)">「${escapeHtml(nm)}」 보증금(1개월분) 금액이 아직 적혀 있지 않아요. 입금된 금액을 적어주세요.</p>
+                <label class="gt-field-label" for="bandDepAmt">보증금 금액 (원)</label>
+                <input type="text" inputmode="numeric" id="bandDepAmt" class="gaa-copy-input" placeholder="예: 250000" value="${t.band_fee ? String(t.band_fee) : ''}" oninput="this.value=this.value.replace(/[^0-9]/g,'');document.getElementById('bandDepResult').textContent=''" onkeydown="if(event.key==='Enter')bandMarkDepositPaid('${id}', document.getElementById('bandDepBtn'), this.value)">
+                <div id="bandDepResult" style="font-size:0.85rem;color:#e74c3c;min-height:20px;padding:4px 0"></div>
+                <div style="display:flex;gap:8px"><button type="button" class="gaa-btn gaa-btn-secondary" style="flex:1" onclick="gtSheetClose()">취소</button><button type="button" class="gaa-btn gaa-btn-primary" id="bandDepBtn" style="flex:2" onclick="bandMarkDepositPaid('${id}', this, document.getElementById('bandDepAmt').value)">입금 확인으로 기록</button></div>`);
+            setTimeout(() => { const i = document.getElementById('bandDepAmt'); if (i) i.focus(); }, 80);
         }
         async function approveBandProfile(id, btn) {
             if (!supabaseClient || !isBandAdmin()) return;

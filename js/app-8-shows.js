@@ -252,7 +252,7 @@
                 await navigator.clipboard.writeText(url);
                 showToast('공연 링크가 복사되었습니다.');
             } catch (_) {
-                prompt('아래 링크를 복사하세요', url);
+                gaaCopySheet(url);
             }
         }
 
@@ -617,7 +617,7 @@
         async function copyTransferLink(seatCode) {
             const l = _showsState.transferLinks[seatCode]; if (!l) return;
             try { await navigator.clipboard.writeText(l.url); showToast('양도 링크가 복사되었습니다.'); }
-            catch (_) { prompt('아래 링크를 복사하세요', l.url); }
+            catch (_) { gaaCopySheet(l.url); }
         }
         async function cancelTransferLink(seatCode) {
             const t = _showsState.ticket; if (!t) return;

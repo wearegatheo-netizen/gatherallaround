@@ -233,6 +233,17 @@ const FAKE_SB = `
   await p.waitForTimeout(500);
   const depUpd = (await calls('profiles', 'update')).filter(c => c.payload && c.payload.band_deposit_paid_at).pop();
   chk('[입금 확인] → profiles.band_deposit_paid_at = 오늘(2026-11-05), 금액이 있어 prompt 없음 · 카드에 「11/5 입금 확인」', !!depUpd && depUpd.payload.band_deposit_paid_at === '2026-11-05' && dialogs.length === 0 && (await p.evaluate(() => document.getElementById('bandAdminView').innerHTML)).includes('11/5 입금 확인'), JSON.stringify(depUpd && depUpd.payload));
+  // 금액이 비어 있으면 브라우저 입력창 대신 시트(2026-12-22)
+  {
+    await p.evaluate((id) => { const t = state.bandAdminCache.teams.find(x => x.id === id); t.band_deposit = null; bandMarkDepositPaid(id, document.createElement('button')); }, NEWBIE);
+    await p.waitForTimeout(300);
+    const open = await p.evaluate(() => !!document.querySelector('#gtSheet #bandDepAmt'));
+    await p.evaluate(() => { document.getElementById('bandDepAmt').value = ''; document.getElementById('bandDepBtn').click(); }); await p.waitForTimeout(200);
+    const err = await p.evaluate(() => (document.getElementById('bandDepResult') || {}).textContent || '');
+    await p.evaluate(() => { document.getElementById('bandDepAmt').value = '230000'; document.getElementById('bandDepBtn').click(); }); await p.waitForTimeout(500);
+    const u = (await calls('profiles', 'update')).filter(c => c.payload && c.payload.band_deposit).pop();
+    chk('보증금 금액이 없으면 시트로 금액 입력(빈 값 거절 → 230,000 저장, 입력창·알림창 없음)', open && /숫자/.test(err) && !!u && u.payload.band_deposit === 230000 && dialogs.length === 0 && !(await p.evaluate(() => !!document.getElementById('gtSheet'))), JSON.stringify({ open, err, u: u && u.payload }));
+  }
   chk('가입 신청 카드: 캐비넷 사용 여부 표시(사용함 · 회차당 2만원 — 예상 2개월) + 복귀 팀 판정은 연락처·이름+밴드명으로', pendHtml.includes('캐비넷 <strong>사용함 · 회차당 2만원</strong>') && await p.evaluate((v) => { const list = window.__T.profiles; const byPhone = bandReturningMatches({ id: 'x', leader_name: '다른이름', leader_phone: '010 7484 0121' }, list); const byName = bandReturningMatches({ id: 'x', leader_name: '권율', leader_phone: '010-0000-0000', band_name_en: 'VANDOR' }, list); const none = bandReturningMatches({ id: 'x', leader_name: '권율', leader_phone: '010-0000-0000', band_name_en: 'Other' }, list); return byPhone.length === 1 && byPhone[0].id === v && byName.length === 1 && byName[0].id === v && none.length === 0 && /복귀 팀 가능성/.test(bandReturningHTML({ id: 'x', leader_name: '권율', leader_phone: '01074840121' })) && /연락처 일치/.test(bandReturningHTML({ id: 'x', leader_name: '권율', leader_phone: '01074840121' })); }, VANDOR), pendHtml.match(/캐비넷 <strong>[^<]*/)?.[0]);
   await p.evaluate(([a, b]) => bandAdoptPrevious(a, b, document.createElement('button')), [NEWBIE, VANDOR]);
   await p.waitForTimeout(500);

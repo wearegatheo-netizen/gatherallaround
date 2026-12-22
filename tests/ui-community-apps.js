@@ -86,7 +86,8 @@ const FAKE_SB = `(function(){ window.__sbCalls=[]; const T=window.__T={community
   const fill = (name, phone) => p.evaluate(({ name, phone }) => { document.getElementById('ca_name').value = name; document.getElementById('ca_phone').value = phone; const sel = document.querySelector('#communityApplyForm select, #cmApplySheet select'); if (sel) { sel.value = '기타'; sel.dispatchEvent(new Event('change', { bubbles: true })); } else { const rd = [...document.querySelectorAll('#cmApplySheet input[type=radio]')].find(x => x.value === '기타'); if (rd) rd.click(); } }, { name, phone });
   await fill('박비밀', '010-7777-8888');
   await p.evaluate((id) => submitCommunityApplication(id), CM); await p.waitForTimeout(700);
-  chk('같은 연락처 재신청은 안내', dialogs.some(d => /이미 신청/.test(d)) && api.some(a => a.action === 'app_apply'), dialogs.join('|'));
+  { const toast = await p.evaluate(() => (document.getElementById('auto-toast') || {}).textContent || '');
+  chk('같은 연락처 재신청은 안내(알림창 아닌 토스트)', /이미 신청/.test(toast) && !dialogs.some(d => /이미 신청/.test(d)) && api.some(a => a.action === 'app_apply'), toast + ' / ' + dialogs.join('|')); }
   await p.evaluate(() => { if (!document.getElementById('ca_name')) cmApplySheetOpen(); }); await p.waitForTimeout(300);
   await fill('새사람', '010-2222-3333');
   await p.evaluate((id) => submitCommunityApplication(id), CM); await p.waitForTimeout(900);

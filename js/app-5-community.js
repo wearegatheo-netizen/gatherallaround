@@ -123,7 +123,7 @@
                 await navigator.clipboard.writeText(shareUrl);
                 showToast('링크가 클립보드에 복사됐습니다!');
             } catch(e) {
-                prompt('링크를 복사하세요:', shareUrl);
+                gaaCopySheet(shareUrl);
             }
         }
 
@@ -1111,7 +1111,7 @@
             let coverImageUrl = null;
             if (imgFile) {
                 try { coverImageUrl = await uploadCommunityImage(await cmCropExport('cc', imgFile)); cmCropClear('cc'); } // 정방형으로 잘라 올린다
-                catch (e) { alert('이미지 업로드 실패: ' + e.message + '\n이미지 없이 모임을 생성합니다.'); }
+                catch (e) { console.error('모임 이미지 업로드 실패:', e); showToast('사진을 올리지 못해 사진 없이 모임을 만듭니다. 만든 뒤 [수정]에서 다시 올릴 수 있어요.', 6000); }
             }
 
             const timeText = openEnded ? null : `${startTime} ~ ${TIMES[TIMES.indexOf(endTime)+1] || '23:00'}`;
@@ -1161,7 +1161,7 @@
             state.communityCreateOpen = false;
             await fetchCommunityMeetings();
             renderCommunityList();
-            if (needsApproval) alert('사용 요청을 보냈습니다.\n운영진이 수락하면 모임이 커뮤니티 목록에 공개됩니다. 수락·거절 결과는 모임장 이메일로 안내됩니다.');
+            if (needsApproval) showToast('사용 요청을 보냈습니다. 운영진이 수락하면 목록에 공개되고, 결과는 모임장 이메일로 안내됩니다.', 8000);
         }
 
         async function renderCommunityDetail(id) {
@@ -1731,7 +1731,7 @@
                     .select('applicant_phone,status,form_data').eq('meeting_id', id));
                 if (dupErr) ({ data: dupCheck } = await supabaseClient.from('community_applications').select('applicant_phone').eq('meeting_id', id)); // status 컬럼 이전 폴백
                 if ((dupCheck || []).some(a => String(a.applicant_phone || '').replace(/\D/g, '') === phoneDigits)) {
-                    return alert('이미 신청하셨습니다.\n신청 내역은 목록의 [신청 조회]에서 확인·취소할 수 있습니다.');
+                    return showToast('이미 신청하셨습니다. 신청 내역은 목록의 [신청 조회]에서 확인·취소할 수 있어요.', 6000);
                 }
             } else {
                 if (!pre.ok) return showToast(pre.message || '신청 정보를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.', 5000);
@@ -1758,7 +1758,7 @@
             } else {
                 // 중복(같은 연락처) 확인과 저장은 서버가 한다
                 const res = await _cmApi('app_apply', { meeting_id: id, name, phone, email: email || null, form_data: formData });
-                if (res.error === 'dup') return alert('이미 신청하셨습니다.\n신청 내역은 목록의 [신청 조회]에서 확인·취소할 수 있습니다.');
+                if (res.error === 'dup') return showToast('이미 신청하셨습니다. 신청 내역은 목록의 [신청 조회]에서 확인·취소할 수 있어요.', 6000);
                 if (!res.ok) error = { message: res.message || '서버 오류' };
                 else newApp = { id: res.id };
             }
@@ -1937,7 +1937,7 @@
                 await navigator.clipboard.writeText(url);
                 showToast('모임 링크가 복사되었습니다.');
             } catch (_) {
-                prompt('아래 링크를 복사하세요', url);
+                gaaCopySheet(url);
             }
         }
 
@@ -2050,7 +2050,7 @@
             if (srv.down) ({ data, error } = await supabaseClient.from('community_applications').update({ status }).eq('id', appId).select('id'));
             else if (!srv.ok) error = { message: srv.message || '서버 오류' };
             else data = srv.changed ? [{ id: appId }] : [];
-            if (error) { alert(`${label} 실패: ` + error.message + '\n\nstatus 컬럼이 없다면 20260901 SQL 실행이 필요합니다.'); return; }
+            if (error) { console.error(label + ' 실패:', error); showToast(`${label}하지 못했습니다. 잠시 후 다시 시도해주세요. 계속되면 운영진에게 알려주세요.`, 5000); return; }
             if (!data || !data.length) { showToast('신청을 찾을 수 없습니다. 목록을 새로고침합니다.'); }
             else showToast(`${label} 처리되었습니다.`);
             renderCommunityDetail(meetingId);
@@ -2774,7 +2774,7 @@
 
         function shareTestUrl(url) {
             navigator.clipboard.writeText(url).then(() => showToast('링크가 복사되었습니다!')).catch(() => {
-                prompt('아래 링크를 복사하세요:', url);
+                gaaCopySheet(url);
             });
         }
 

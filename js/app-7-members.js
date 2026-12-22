@@ -1620,17 +1620,6 @@
             gtHomeRefresh();
         }
 
-        async function quickAddNotice() {
-            const title = prompt('공지 제목');
-            if (!title) return;
-            const content = prompt('공지 내용');
-            if (!content) return;
-            const { error } = await supabaseClient.from('notices').insert([{ title: title.trim(), content: content.trim() }]);
-            if (error) { showToast('추가 실패: ' + error.message, 5000); return; }
-            _memberPush('notice', { title: title.trim() });
-            await fetchNotices();
-        }
-
         function renderAdminNotices() {
             const list = document.getElementById('adminNoticeList');
             if (!list) return;
@@ -1859,7 +1848,7 @@
                 kakao_id: state.user.kakaoId, user_name: state.user.nickname, content, parent_id: parentId
             }]);
             if (error) {
-                alert('답글 등록 실패: ' + error.message + '\n\nparent_id 컬럼이 없다면:\nALTER TABLE comments ADD COLUMN IF NOT EXISTS parent_id uuid REFERENCES comments(id) ON DELETE CASCADE;');
+                console.error('답글 등록 실패(parent_id 컬럼 확인):', error); showToast('답글을 등록하지 못했습니다. 잠시 후 다시 시도해주세요. 계속되면 운영진에게 알려주세요.', 5000);
                 return;
             }
             input.value = '';
@@ -1900,7 +1889,7 @@
 
             const { data: comment, error: selErr } = await supabaseClient.from('comments').select('likes').eq('id', id).single();
             if (selErr) {
-                alert('좋아요 오류: ' + selErr.message + '\n\nSupabase SQL Editor에서 실행 필요:\nALTER TABLE comments ADD COLUMN IF NOT EXISTS likes integer DEFAULT 0;');
+                console.error('좋아요 실패(likes 컬럼 확인):', selErr); showToast('좋아요를 반영하지 못했습니다. 잠시 후 다시 시도해주세요.', 4000);
                 return;
             }
             const current = comment ? (comment.likes || 0) : 0;
@@ -2001,7 +1990,7 @@
                 return;
             }
             if (!data || data.length === 0) {
-                alert('삭제 권한이 없습니다.\nSupabase SQL Editor에서 실행 필요:\nCREATE POLICY "allow delete comments" ON comments FOR DELETE USING (true);');
+                console.error('게시글 삭제 0건 — 권한·정책 확인'); showToast('삭제하지 못했습니다. 본인이 쓴 글인지 확인해주세요. 계속되면 운영진에게 알려주세요.', 5000);
                 return;
             }
             fetchComments();
@@ -2012,8 +2001,8 @@
         function copyBoardPostLink(id) {
             const url = location.origin + '/gatheo/board/' + id;
             const done = () => showToast('글 링크를 복사했습니다. 로그인이 필요한 멤버도 이 링크로 바로 글을 볼 수 있어요.');
-            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => prompt('링크를 복사하세요', url));
-            else prompt('링크를 복사하세요', url);
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => gaaCopySheet(url));
+            else gaaCopySheet(url);
         }
 
         // 게시글 상단 고정/해제(관리자, 2026-10-29) — comments.pinned/pinned_at(마이그레이션 20261029_comments_pinned.sql)

@@ -1812,10 +1812,33 @@
             requestAnimationFrame(() => w.classList.add('on'));
         }
         function gtSheetClose() { const w = document.getElementById('gtSheet'); if (!w) return; w.remove(); document.body.classList.remove('cm-sheet-open'); }
+        // 자동 복사가 막힌 브라우저(일부 인앱)용 — 브라우저 입력창(prompt) 대신 화면 안 시트(2026-12-22).
+        // 다른 시트(gtSheet·예매 시트) 위에 따로 뜬다 — 열려 있던 시트를 닫지 않는다.
+        function gaaCopySheet(text, title) {
+            gaaCopySheetClose();
+            const w = document.createElement('div'); w.id = 'gaaCopySheet'; w.className = 'cm-sheet-wrap'; w.style.zIndex = '100001';
+            w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', title || '링크 복사');
+            w.innerHTML = `<div class="cm-sheet-bg" onclick="gaaCopySheetClose()"></div><div class="cm-sheet"><div class="cm-sheet-head"><span class="grab"></span><h3>${escapeHtml(title || '링크 복사')}</h3><button type="button" class="cm-ib" onclick="gaaCopySheetClose()" aria-label="닫기">×</button></div>
+                <div class="cm-sheet-body"><p class="gaa-copy-note">이 브라우저에서는 자동 복사가 되지 않아요. 아래 글자를 길게 눌러 복사해주세요.</p>
+                <input type="text" class="gaa-copy-input" id="gaaCopyInput" readonly value="${escapeHtml(text)}" onfocus="this.select()">
+                <div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="gaa-btn gaa-btn-secondary" style="flex:1" onclick="gaaCopySheetClose()">닫기</button><button type="button" class="gaa-btn gaa-btn-primary" style="flex:2" onclick="gaaCopySheetTry()">복사</button></div></div></div>`;
+            document.body.appendChild(w); requestAnimationFrame(() => w.classList.add('on'));
+            setTimeout(() => { const i = document.getElementById('gaaCopyInput'); if (i) { try { i.focus(); i.select(); } catch (_) {} } }, 60);
+        }
+        function gaaCopySheetClose() { const w = document.getElementById('gaaCopySheet'); if (w) w.remove(); }
+        function gaaCopySheetTry() {
+            const i = document.getElementById('gaaCopyInput'); if (!i) return;
+            let ok = false;
+            try { i.focus(); i.select(); i.setSelectionRange(0, i.value.length); ok = document.execCommand('copy'); } catch (_) {}
+            if (ok) { gaaCopySheetClose(); showToast('복사했습니다.'); } else showToast('글자를 길게 눌러 직접 복사해주세요.', 4000);
+        }
         function gtRulesSheet() {
             gtSheetOpen('예약 전 확인해주세요', `<ul style="margin:4px 0 8px;padding-left:18px;font-size:0.9rem;line-height:1.9;color:var(--wds-gray-800)">
                 <li>예약 가능 시간: <strong>오전 8시 ~ 오후 11시</strong></li>
-                <li><strong>2시간 초과</strong> 예약은 관리자 승인이 필요합니다</li>
+                <li><strong>2시간 초과</strong> 예약은 관리자 승인이 필요합니다 <span style="color:var(--wds-gray-500)">(2시간 이하는 바로 확정)</span></li>
+                <li>일반 멤버는 <strong>오늘부터 2개월 이내</strong> 날짜만 예약할 수 있습니다</li>
+                <li>다른 예약·<strong>공간 대관</strong>(입금 대기 포함)·<strong>고정팀·차단 시간</strong>과 겹치면 예약할 수 없습니다</li>
+                <li>예약은 <strong>5분에 한 번</strong>만 넣을 수 있습니다 <span style="color:var(--wds-gray-500)">(연속으로 넣으면 잠시 막혀요)</span></li>
                 <li>합주실 사용 후 <strong>정리 및 원상복구</strong>는 필수입니다</li>
                 <li>참여 멤버를 정확히 등록해주세요 <span style="color:var(--wds-gray-500)">(참여 횟수 집계에 반영됩니다)</span></li>
                 <li>달력에서 날짜를 누르면 주간 시간표가 열리고, 시작·끝 칸을 차례로 누르면 시간이 정해집니다</li>
@@ -2092,7 +2115,7 @@
         }
         async function gtAvatarSave(profileId, url) {
             const { error } = await supabaseClient.from('profiles').update({ avatar_url: url }).eq('id', profileId);
-            if (error) { console.error(error); if (/avatar_url/.test(error.message || '')) showToast('프로필 사진 컬럼이 아직 없습니다. 관리자가 supabase/migrations/20261015_profile_avatar.sql 을 실행해야 합니다.', 6000); else showToast('저장하지 못했습니다.'); return; }
+            if (error) { console.error(error); if (/avatar_url/.test(error.message || '')) showToast('프로필 사진을 아직 저장할 수 없습니다. 운영진에게 알려주세요.', 6000); else showToast('저장하지 못했습니다.'); return; }
             if (state.user) state.user.avatarUrl = url;
             const me = _gtMe(); if (me) me.avatar_url = url;
             await renderMypagePanel(); showMypageEditForm(); gtUpdateBar();
@@ -2477,7 +2500,7 @@
         }
         async function copyPortalPhone() {
             try { await navigator.clipboard.writeText(PORTAL_PHONE); showToast(`전화번호가 복사되었습니다 · ${PORTAL_PHONE}`); }
-            catch (_) { prompt('전화번호를 복사하세요', PORTAL_PHONE); }
+            catch (_) { gaaCopySheet(PORTAL_PHONE, '전화번호 복사'); }
         }
 
         // ── 부팅 로딩 스크린 걷기 ──────────────────────────────────────────

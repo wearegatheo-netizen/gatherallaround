@@ -816,7 +816,7 @@
                 const { error } = await supabaseClient.from('schedule_attendees').insert({ schedule_date: date, profile_id: me.id });
                 if (error) {
                     if (error.code === '42P01' || (error.message||'').includes('does not exist')) {
-                        alert('⚠️ schedule_attendees 테이블이 없습니다.\n\nSupabase SQL Editor에서 아래 SQL을 실행해주세요:\n\nCREATE TABLE schedule_attendees (\n  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,\n  schedule_date date NOT NULL,\n  profile_id uuid NOT NULL,\n  created_at timestamptz DEFAULT now(),\n  UNIQUE(schedule_date, profile_id)\n);\nALTER TABLE schedule_attendees ENABLE ROW LEVEL SECURITY;\nCREATE POLICY "allow_all" ON schedule_attendees FOR ALL USING (true) WITH CHECK (true);');
+                        console.error('schedule_attendees 표 없음:', error); showToast('참여 신청을 저장하지 못했습니다. 잠시 후 다시 시도해주세요. 계속되면 운영진에게 알려주세요.', 5000);
                     } else {
                         console.error('attend apply:', error); showToast('신청하지 못했습니다. 잠시 후 다시 시도해주세요.');
                     }
@@ -836,12 +836,12 @@
             if (!isMeIn) { const p = checkSignupPeriod(date); if (!p.ok) { showToast(p.msg, 4000); return; } }
             if (isMeIn) {
                 const { error } = await supabaseClient.from('schedule_attendees').delete().eq('schedule_date', date).eq('profile_id', me.id).eq('group_name', groupName);
-                if (error && error.code === '42703') { alert('group_name 컬럼이 없습니다.\nALTER TABLE schedule_attendees ADD COLUMN group_name text;\n을 Supabase에서 실행해주세요.'); return; }
+                if (error && error.code === '42703') { console.error('schedule_attendees.group_name 컬럼 없음:', error); showToast('신청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요. 계속되면 운영진에게 알려주세요.', 5000); return; }
                 if (!error) { if (!state.scheduleGroupAttendees[date]) state.scheduleGroupAttendees[date] = {}; state.scheduleGroupAttendees[date][groupName] = grpAttendees.filter(id => id !== me.id); renderMemberPanel(); }
             } else {
                 const { error } = await supabaseClient.from('schedule_attendees').insert({ schedule_date: date, profile_id: me.id, group_name: groupName });
-                if (error && error.code === '42703') { alert('group_name 컬럼이 없습니다.\nALTER TABLE schedule_attendees ADD COLUMN group_name text;\n을 Supabase에서 실행해주세요.'); return; }
-                if (error && error.code === '23505') { alert('같은 날짜에 여러 그룹을 신청하려면 Supabase SQL Editor에서 아래를 실행해주세요:\n\nALTER TABLE schedule_attendees DROP CONSTRAINT IF EXISTS schedule_attendees_schedule_date_profile_id_key;\nALTER TABLE schedule_attendees ADD CONSTRAINT schedule_attendees_unique UNIQUE(schedule_date, profile_id, group_name);'); return; }
+                if (error && error.code === '42703') { console.error('schedule_attendees.group_name 컬럼 없음:', error); showToast('신청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요. 계속되면 운영진에게 알려주세요.', 5000); return; }
+                if (error && error.code === '23505') { console.error('schedule_attendees 유니크 제약(날짜+멤버) — 날짜+멤버+group_name 으로 바꿔야 함:', error); showToast('같은 날짜에 이미 신청한 내역이 있어 추가로 신청하지 못했습니다. 운영진에게 알려주세요.', 5000); return; }
                 if (!error) { if (!state.scheduleGroupAttendees[date]) state.scheduleGroupAttendees[date] = {}; if (!state.scheduleGroupAttendees[date][groupName]) state.scheduleGroupAttendees[date][groupName] = []; state.scheduleGroupAttendees[date][groupName].push(me.id); renderMemberPanel(); }
             }
         };
@@ -866,14 +866,14 @@
             }
             if (isMeIn) {
                 const { error } = await supabaseClient.from('schedule_attendees').delete().eq('schedule_date', date).eq('profile_id', me.id).eq('group_name', key);
-                if (error && error.code === '42703') { alert('group_name 컬럼이 없습니다.\nALTER TABLE schedule_attendees ADD COLUMN group_name text;\n을 Supabase에서 실행해주세요.'); return; }
+                if (error && error.code === '42703') { console.error('schedule_attendees.group_name 컬럼 없음:', error); showToast('신청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요. 계속되면 운영진에게 알려주세요.', 5000); return; }
                 if (error) { console.error('attend cancel:', error); showToast('취소하지 못했습니다. 잠시 후 다시 시도해주세요.'); return; }
                 if (!state.scheduleSlotAttendees[date]) state.scheduleSlotAttendees[date] = {};
                 state.scheduleSlotAttendees[date][key] = cur.filter(id => id !== me.id);
             } else {
                 const { error } = await supabaseClient.from('schedule_attendees').insert({ schedule_date: date, profile_id: me.id, group_name: key });
-                if (error && error.code === '42703') { alert('group_name 컬럼이 없습니다.\nALTER TABLE schedule_attendees ADD COLUMN group_name text;\n을 Supabase에서 실행해주세요.'); return; }
-                if (error && error.code === '23505') { alert('같은 날짜에 여러 슬롯을 신청하려면 Supabase SQL Editor에서 아래를 실행해주세요:\n\nALTER TABLE schedule_attendees DROP CONSTRAINT IF EXISTS schedule_attendees_schedule_date_profile_id_key;\nALTER TABLE schedule_attendees ADD CONSTRAINT schedule_attendees_unique UNIQUE(schedule_date, profile_id, group_name);'); return; }
+                if (error && error.code === '42703') { console.error('schedule_attendees.group_name 컬럼 없음:', error); showToast('신청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요. 계속되면 운영진에게 알려주세요.', 5000); return; }
+                if (error && error.code === '23505') { console.error('schedule_attendees 유니크 제약(날짜+멤버) — 날짜+멤버+group_name 으로 바꿔야 함:', error); showToast('같은 날짜에 이미 신청한 내역이 있어 추가로 신청하지 못했습니다. 운영진에게 알려주세요.', 5000); return; }
                 if (_slotFullErr(error)) { await _slotFresh(date, key); showToast('방금 정원이 찼어요. 다른 시간을 골라주세요.', 4000); renderMemberPanel(); return; }
                 if (error) { console.error('attend apply:', error); showToast('신청하지 못했습니다. 잠시 후 다시 시도해주세요.'); return; }
                 if (!state.scheduleSlotAttendees[date]) state.scheduleSlotAttendees[date] = {};

@@ -296,6 +296,16 @@ const FAKE_SB = `
   await p.setViewportSize({ width: 820, height: 1000 }); await p.waitForTimeout(200);
   const roles820 = await p.evaluate(() => ({ cardsVisible: getComputedStyle(document.querySelector('.role-cards')).display !== 'none', tableVisible: getComputedStyle(document.querySelector('.role-table-wrap')).display !== 'none' }));
   await p.setViewportSize({ width: 420, height: 950 });
+  // 사용자용 정리(2026-12-22): 예약 안내 규칙·복사 시트·개발자용 문구 없음
+  {
+    const fs = require('fs'), path = require('path');
+    const src = ['app-1-core', 'app-2-gatheo', 'app-5-community', 'app-7-members', 'app-8-shows'].map(n => fs.readFileSync(path.join(__dirname, '..', 'js', n + '.js'), 'utf8')).join('\n');
+    chk('소스: 링크 복사 입력창(prompt)·멤버 화면의 SQL 안내 알림창 없음', !/prompt\('[^']*복사/.test(src) && !/alert\([^\n]*(ALTER TABLE|CREATE POLICY|CREATE TABLE)/.test(src));
+    const r = await p.evaluate(() => { gtRulesSheet(); const t = document.getElementById('gtSheet').textContent; gtSheetClose();
+      gaaCopySheet('https://example.com/x', '링크 복사'); const i = document.getElementById('gaaCopyInput'); const v = i && i.value; gaaCopySheetClose();
+      return { rules: /2개월 이내/.test(t) && /5분에 한 번/.test(t) && /공간 대관/.test(t), v, closed: !document.getElementById('gaaCopySheet') }; });
+    chk('예약 안내에 2개월·5분·대관 겹침 규칙 / 복사 시트가 값을 보여주고 닫힘', r.rules && r.v === 'https://example.com/x' && r.closed, JSON.stringify(r));
+  }
   chk('권한표: 폰(390px)은 기능별 카드 16장 + 푸시 알림 10장(표 숨김) · 820px 은 표(카드 숨김)', roles390.cards === 26 && roles390.push === 10 && /커뮤니티 모임 등록 · 시간 사용 요청운영 총괄✅총괄—세션장—일반—/.test(roles390.pushTxt) && /새 공지운영 총괄✅총괄✅세션장✅일반✅/.test(roles390.pushTxt) && /새 가입 신청운영 총괄✅총괄—세션장—일반—/.test(roles390.pushTxt) && roles390.cardsVisible && !roles390.tableVisible && !roles390.overflow && !roles820.cardsVisible && roles820.tableVisible && /합주실 예약 신청.*운영 총괄/.test(roles390.first), JSON.stringify({ roles390, roles820 }));
 
   chk('pageerror 없음', errs.length === 0, errs.join(' | ').slice(0, 200));
