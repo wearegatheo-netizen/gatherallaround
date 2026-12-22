@@ -2427,13 +2427,13 @@
         .gt-sched-seg button.on { background: var(--wds-white); color: var(--wds-black); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
         .gt-day { margin-bottom: 12px; background: var(--wds-white); border: 1px solid var(--wds-gray-200); border-radius: 14px; overflow: hidden; }
         .gt-day.today { border-color: var(--wds-primary); }
-        .gt-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 14px 4px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .gt-day-head { display: flex; align-items: center; gap: 12px; padding: 14px 14px 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
         .gt-day.collapsed .gt-day-head { padding-bottom: 14px; }
-        .gt-day-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-        .gt-day-title b { font-size: 1.12rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; }
-        .gt-day-d { font-size: 0.74rem; font-weight: 800; color: var(--wds-primary); }
-        .gt-day-d.today { padding: 1px 7px; border-radius: 999px; background: var(--wds-primary); color: #fff; }
-        .gt-day-grp { font-size: 0.84rem; font-weight: 600; color: var(--wds-gray-500); }
+        .gt-day-title { flex: 1; min-width: 0; }
+        .gt-day-title b { font-size: 1.08rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; }
+        .gt-day-d { padding: 2px 8px; border-radius: 999px; background: var(--wds-primary-light); color: var(--wds-primary); font-size: 0.72rem; font-weight: 800; }
+        .gt-day-d.today { background: var(--wds-primary); color: #fff; }
+        .gt-day-grp { margin-top: 2px; font-size: 0.84rem; font-weight: 600; color: var(--wds-gray-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .gt-day-side { display: flex; align-items: center; gap: 6px; flex: none; }
         .gt-day-admin { display: inline-flex; gap: 4px; }
         .gt-day-sum { display: none; font-size: 0.78rem; font-weight: 700; color: var(--wds-gray-500); white-space: nowrap; }
@@ -2454,3 +2454,11 @@
         .gt-day-names.hidden { display: none; }
         body.dark .gt-sched-seg button.on { background: var(--wds-gray-300); }
         body.dark .gt-day-sum.before { color: #ffb866; }
+        /* 날짜 타일(2026-12-22 「키우기보다 잘 보이게」): 달력 한 장 모양 — 월 작게·일 크게. 접힌 날짜는 회색 타일 */
+        .gt-day-cal { flex: none; width: 52px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 12px; background: var(--wds-primary); color: #fff; line-height: 1; }
+        .gt-day-cal i { font-style: normal; font-size: 0.68rem; font-weight: 700; opacity: 0.85; }
+        .gt-day-cal b { margin-top: 3px; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
+        .gt-day-l1 { display: flex; align-items: center; gap: 7px; }
+        .gt-day.collapsed .gt-day-cal { width: 44px; height: 46px; background: var(--wds-gray-100); color: var(--wds-gray-700); }
+        .gt-day.collapsed .gt-day-cal b { font-size: 1.2rem; }
+        .gt-day.collapsed .gt-day-d { background: var(--wds-gray-100); color: var(--wds-gray-600); }

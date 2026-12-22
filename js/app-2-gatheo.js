@@ -1406,13 +1406,15 @@
                 const isOpen = (date in so) ? !!so[date] : (autoOpen || state.scheduleEditorDate === date);
                 const dLeft = Math.round((new Date(date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
                 const dChip = isToday ? '<span class="gt-day-d today">오늘</span>' : (dLeft > 0 ? `<span class="gt-day-d">D-${dLeft}</span>` : '');
+                const dow = new Date(date + 'T00:00:00').getDay();
                 const sumText = sig ? sig.left.replace('신청 마감됨', '신청 마감') : '';
 
                 return `<div id="schedDay-${date}" data-date="${date}" class="gt-day${isOpen ? '' : ' collapsed'}${isToday ? ' today' : ''}">
                     <div class="gt-day-head" role="button" tabindex="0" aria-expanded="${isOpen}" onclick="gtDayToggle('${date}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();gtDayToggle('${date}')}">
-                        <div class="gt-day-title">
-                            <b>${fmtDate(date)}</b>${dChip}
-                            ${(gOrder.length === 1 && gOrder[0]) ? `<span class="gt-day-grp">${escapeHtml(gOrder[0])}</span>` : ''}
+                        <div class="gt-day-cal${dow === 0 ? ' sun' : dow === 6 ? ' sat' : ''}" aria-hidden="true"><i>${parseInt(date.split('-')[1])}월</i><b>${parseInt(date.split('-')[2])}</b></div>
+                        <div class="gt-day-title" aria-label="${fmtDate(date)}">
+                            <div class="gt-day-l1"><b>${'일월화수목금토'[dow]}요일</b>${dChip}</div>
+                            <div class="gt-day-grp">${(gOrder.length === 1 && gOrder[0]) ? escapeHtml(gOrder[0]) : escapeHtml(gOrder.filter(Boolean).join(' · ') || '일정')}</div>
                         </div>
                         <div class="gt-day-side">
                             ${sumText ? `<span class="gt-day-sum ${sigKind}">${sumText}</span>` : ''}
