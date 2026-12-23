@@ -659,7 +659,8 @@
             _gtPlaceholder(container);
             const members = await fetchMembers();
             if (state.memberPanelTab !== 'stats') return;
-            const approved = (members || []).filter(m => m.status === 'approved' && !isHiddenMember(m));
+            // 운영 총괄(role)은 참여횟수 순위에서 뺀다(2026-12-23 요청 — 운영 계정 최경수(관리자)). 멤버 목록·예약에는 그대로 보인다.
+            const approved = (members || []).filter(m => m.status === 'approved' && !isHiddenMember(m) && m.role !== '운영 총괄');
             state.cachedMembers = approved;
 
             const now = new Date();

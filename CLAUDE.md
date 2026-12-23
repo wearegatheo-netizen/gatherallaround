@@ -467,6 +467,7 @@
   ⑤ **대관 공간 소개는 항목별** `PERF_SPACE_INFO` → `perfSpaceInfoHTML()`(한 줄 소개 · 위치(+[지도 보기] 카카오맵 검색 링크·[주소 복사] `perfCopyAddress`) · 구비 장비 표 · 편의시설 칩) — 옛 `PERF_SPACE_DESC_DEFAULT` 긴 글은 삭제. ⑥ **자동 채움** `gaaPrefill(nameId, phoneId)`: 게더링 로그인 상태면 대관(`goPerfStep2`)·공연 예매 시트·커뮤니티 신청 시트의 빈 이름·연락처 칸을 내 프로필(`_gtMe`)로.
   ⑦ **참여횟수**: 0회는 순위에서 빼고 `<details class="gt-stat-zero">` 「아직 참여 기록이 없는 멤버 N명」. ⑧ **마이 › 수정**: 음악 취향 `#gtTasteFold`·비밀번호 변경 `#gtPwFold` 를 `<details class="gt-edit-fold">` 로 접음(저장 버튼이 한 화면 안). ⑨ **베이스 아이콘**은 `/base_icon.png`(종전 raw.githubusercontent 주소 8곳).
   **참여횟수: 예약 ↔ 일정표 분리(같은 날 후속)**: `participationBreakdown(profileId, reservations, schedules)` → `{res, sched, total}`(전부 날짜 수 — res = 예약 참여 멤버로 들어간 날, sched = 일정표 팀 배정 + 직접 신청한 날, total = 합집합; `countParticipationDates` 는 total 그대로). 참여횟수 탭에 **순위 기준** 알약 `#statsBasisSeg` [합계|예약|일정표](`state.statsBasis`, `setStatsBasis`) — 고른 기준으로 순위·막대·0회 접기, 줄마다 「예약 n · 일정표 m」(`.gt-stat-split`). 마이 타일 「참여 횟수」 아래 `.gt-tile-sub` 「예약 n · 일정 m」.
+  **참여횟수에서 운영 총괄 제외(같은 날)**: `role === '운영 총괄'` 인 멤버(최경수(관리자))는 참여횟수 탭 순위·0회 목록·「참여 멤버」 수에서 뺀다(`renderParticipationStatsTab` 의 `approved` 필터 — 멤버 목록·예약 참여 멤버 선택·마이 타일에는 그대로).
   테스트 `tests/gatheo-api-unit.mjs`(240)·`tests/ui-gatheo-account.js`(비밀번호 접힘을 펼친 뒤 검사). 화면 테스트는 `xargs -P 6` 으로 나눠 동시에 돌리면 1분쯤.
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
