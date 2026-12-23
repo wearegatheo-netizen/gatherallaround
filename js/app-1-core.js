@@ -1812,6 +1812,28 @@
             requestAnimationFrame(() => w.classList.add('on'));
         }
         function gtSheetClose() { const w = document.getElementById('gtSheet'); if (!w) return; w.remove(); document.body.classList.remove('cm-sheet-open'); }
+        // 신청 폼 자동 채움(2026-12-23): 게더링에 로그인해 있으면 대관·공연·커뮤니티 폼의 이름·연락처 빈 칸을 내 프로필로 채운다(고칠 수 있음).
+        // 비로그인·프로필을 아직 못 읽은 경우엔 아무것도 하지 않는다. 합주팀 계정(팀 이름)은 대상 아님.
+        function gaaPrefill(nameId, phoneId) {
+            try {
+                const u = state.user; if (!u || u.memberType === 'band') return;
+                const me = _gtMe();
+                const name = String((me && me.name) || u.nickname || '').replace('(관리자)', '').trim();
+                const phone = String((me && me.phone) || u.phone || '').trim();
+                const n = document.getElementById(nameId), ph = document.getElementById(phoneId);
+                if (n && !n.value && name) n.value = name;
+                if (ph && !ph.value && /^01[016789][-\s]?\d{3,4}[-\s]?\d{4}$/.test(phone)) { ph.value = phone; ph.dispatchEvent(new Event('input', { bubbles: true })); }
+            } catch (_) {}
+        }
+
+        // 입금 계좌 복사(2026-12-23) — 대관 조회·합주팀 화면 공용. 계좌번호만 복사한다(은행 앱 붙여넣기용), 막히면 복사 시트.
+        function gaaCopyAccount() {
+            const acc = GAA_RULES.BANK_ACCOUNT, done = () => showToast(`계좌번호를 복사했어요 · ${GAA_RULES.BANK_NAME} ${GAA_RULES.BANK_HOLDER}`);
+            try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(acc).then(done).catch(() => gaaCopySheet(acc, '계좌번호')); return; } } catch (_) {}
+            gaaCopySheet(acc, '계좌번호');
+        }
+        const GAA_ACC_COPY_BTN = '<button type="button" class="gaa-acc-copy" onclick="gaaCopyAccount()">계좌 복사</button>';
+
         // 자동 복사가 막힌 브라우저(일부 인앱)용 — 브라우저 입력창(prompt) 대신 화면 안 시트(2026-12-22).
         // 다른 시트(gtSheet·예매 시트) 위에 따로 뜬다 — 열려 있던 시트를 닫지 않는다.
         function gaaCopySheet(text, title) {
@@ -1966,7 +1988,7 @@
                         <label style="font-size:0.82rem;font-weight:600;color:var(--wds-gray-700)">메인 세션</label>
                         <div class="instrument-buttons" id="mypageInstBtns">
                             ${['보컬','기타','베이스','키보드','드럼'].map(inst => {
-                                const icons = {보컬:'🎤',기타:'🎸',베이스:'<img src="https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/base_icon.png" style="height:16px;vertical-align:middle">',키보드:'🎹',드럼:'🥁'};
+                                const icons = {보컬:'🎤',기타:'🎸',베이스:'<img src="/base_icon.png" style="height:16px;vertical-align:middle">',키보드:'🎹',드럼:'🥁'};
                                 const mainInsts = ['보컬','기타','베이스','키보드','드럼'];
                                 const firstMain = (profile.instruments || '').split(',').map(s=>s.trim()).find(s => mainInsts.includes(s)) || '';
                                 const sel = firstMain === inst;
@@ -1976,8 +1998,9 @@
                         <input type="text" id="mypageCustomInst" placeholder='","로 구분하여 추가 세션 작성'
                             value="${escapeHtml((profile.instruments || '').split(',').map(s=>s.trim()).filter(s=>s && !['보컬','기타','베이스','키보드','드럼'].includes(s)).join(', '))}"
                             style="height:42px;padding:0 12px;border:1px solid var(--wds-gray-300);border-radius:var(--wds-radius-s);font-size:0.9rem;font-family:inherit;outline:none">
-                        <label style="font-size:0.82rem;font-weight:600;color:var(--wds-gray-700);margin-top:4px">음악 취향</label>
+                        <details class="gt-edit-fold" id="gtTasteFold"><summary><span>음악 취향</span><small>장르 · 가수 · 곡 바꾸기</small></summary>
                         <div id="mtEdit_mypage" style="margin-top:6px"></div>
+                        </details>
                         <div style="display:flex;gap:8px;margin-top:4px">
                             <button class="gaa-btn gaa-btn-sm gaa-btn-secondary" style="flex:1" type="button" onclick="hideMypageEditForm()"
                                >취소</button>
@@ -1985,8 +2008,8 @@
                                >저장</button>
                         </div>
                         ${isEmailUser ? `
-                        <hr style="border:none;border-top:1px solid var(--wds-gray-300);margin:14px 0 6px">
-                        <div style="font-size:0.82rem;font-weight:700;color:var(--wds-gray-700);margin-bottom:6px">비밀번호 변경</div>
+                        <details class="gt-edit-fold" id="gtPwFold" style="margin-top:8px"><summary><span>비밀번호 변경</span><small>이메일 로그인 비밀번호</small></summary>
+                        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
                         <input type="password" id="changePwCurrent" placeholder="현재 비밀번호" autocomplete="current-password"
                             style="height:40px;padding:0 12px;border:1px solid var(--wds-gray-300);border-radius:var(--wds-radius-s);font-size:0.88rem;font-family:inherit;outline:none">
                         <input type="password" id="changePwNew" placeholder="새 비밀번호 (6자 이상)" autocomplete="new-password"
@@ -1997,6 +2020,7 @@
                            >비밀번호 변경</button>
                         <div style="display:flex;justify-content:flex-end;margin-top:-2px"><button class="find-link-btn" type="button" onclick="gtSendMyPwReset(this)">현재 비밀번호를 잊었어요 · 재설정 메일 받기</button></div>
                         <div id="changePwResult" style="font-size:0.82rem"></div>
+                        </div></details>
                         ` : ''}
                     </div>
                 </div>
@@ -2028,7 +2052,7 @@
                             <label style="font-size:0.82rem;font-weight:600;color:var(--wds-gray-700)">메인 세션</label>
                             <div class="instrument-buttons" id="regInstBtns">
                                 ${['보컬','기타','베이스','키보드','드럼'].map(inst => {
-                                    const icons = {보컬:'🎤',기타:'🎸',베이스:'<img src="https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/base_icon.png" style="height:16px;vertical-align:middle">',키보드:'🎹',드럼:'🥁'};
+                                    const icons = {보컬:'🎤',기타:'🎸',베이스:'<img src="/base_icon.png" style="height:16px;vertical-align:middle">',키보드:'🎹',드럼:'🥁'};
                                     return `<button type="button" class="inst-btn" data-inst="${inst}" onclick="toggleInstrument(this)">${icons[inst]} ${inst}</button>`;
                                 }).join('')}
                             </div>

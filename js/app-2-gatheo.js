@@ -291,7 +291,34 @@
             return !!(t && t.end_date && t.end_date < new Date().toLocaleDateString('en-CA'));
         }
 
+        // 예약 화면 아래 고정 띠(2026-12-23): 시간을 고르면 「12/16(수) 10:00~12:00 · 2시간 · 바로 확정」 + [예약하기] 가 하단 탭 위에 붙는다
+        // (종전엔 칸만 파래지고 긴 시간표를 다 내려야 버튼이 나왔다). 시간이 없거나 월간·다른 화면이면 숨기고 원래 제출 버튼 자리는 비운다.
+        function gtResStickyUpdate() {
+            const form = document.getElementById('reservationForm'); if (!form) return;
+            let bar = document.getElementById('gtResSticky');
+            const on = !!(state.startTime && state.selectedDate && state.currentView === 'week');
+            const orig = form.querySelector('.submit-btn');
+            if (!on) { if (bar) bar.remove(); form.style.paddingBottom = ''; return; }
+            if (!bar) { bar = document.createElement('div'); bar.id = 'gtResSticky'; bar.className = 'gt-res-sticky'; form.appendChild(bar); }
+            if (orig) orig.style.display = 'none';
+            const nav = document.getElementById('gatheoTab-home')?.parentElement;
+            bar.style.bottom = ((nav && nav.offsetHeight) || 0) + 'px';
+            form.style.paddingBottom = '84px';
+            const d = state.selectedDate, si = TIMES.indexOf(state.startTime), ei = state.endTime ? TIMES.indexOf(state.endTime) : si;
+            const hours = ei - si + 1, endLabel = TIMES[ei + 1] || '23:00';
+            const instant = canApproveRes() || hours <= 2;
+            bar.innerHTML = `<div class="gt-res-sticky-info"><b>${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) ${state.startTime} ~ ${endLabel}</b>
+                <small>${hours}시간 · <em class="${instant ? 'ok' : 'wait'}">${instant ? '바로 확정' : '승인 후 확정'}</em>${state.endTime ? '' : ' · 끝 시간을 누르면 늘어나요'}</small></div>
+                <button type="button" class="gaa-btn gaa-btn-primary" id="gtResStickyBtn" onclick="gtResStickySubmit(this)">예약하기</button>`;
+        }
+        function gtResStickySubmit(btn) {
+            const form = document.getElementById('reservationForm'); if (!form) return;
+            btn.disabled = true; setTimeout(() => { if (btn.isConnected) btn.disabled = false; }, 2500);
+            if (form.requestSubmit) form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+        }
+
         function renderParticipantSelector() {
+            gtResStickyUpdate();
             const section = document.getElementById('participantSection');
             const sel = document.getElementById('participantSelect');
             const chips = document.getElementById('participantChips');
@@ -688,7 +715,10 @@
                 </div>`;
             };
 
-            const { items: pagedRows, page: rp, totalPages: rtp, total: rt } = getPaged(rows, 'statsRanking');
+            // 0회는 순위에서 뺀다(2026-12-23 — 「3위 · 0회」 처럼 보이던 것) → 아래 접힌 목록에 이름만
+            const ranked = rows.filter(r => r.count > 0), zeros = rows.filter(r => r.count === 0);
+            const { items: pagedRows, page: rp, totalPages: rtp, total: rt } = getPaged(ranked, 'statsRanking');
+            const zeroHtml = zeros.length ? `<details class="gt-stat-zero"><summary>아직 참여 기록이 없는 멤버 ${zeros.length}명</summary><div>${zeros.map(z => `<span${myId && z.m.id === myId ? ' class="me"' : ''}>${memberDisplayName(z.m)}</span>`).join('')}</div></details>` : '';
 
             container.innerHTML = `
                 <div style="display:flex;gap:6px;margin-bottom:12px">
@@ -710,9 +740,10 @@
                 </div>
                 ${rows.length === 0
                     ? '<p style="color:var(--wds-gray-500);font-size:0.9rem;text-align:center;padding:30px">멤버가 없습니다.</p>'
-                    : pagedRows.map(renderRow).join('')
+                    : (ranked.length ? pagedRows.map(renderRow).join('') : '<p style="color:var(--wds-gray-500);font-size:0.9rem;text-align:center;padding:24px 0">이 기간에는 참여 기록이 없습니다.</p>')
                 }
                 ${pagerHTML('statsRanking', rp, rtp, rt)}
+                ${zeroHtml}
             `;
         }
 
@@ -2231,7 +2262,7 @@
             document.getElementById('teamMusicSearch').value = '';
         }
 
-        const INST_EMOJI = { '보컬': '🎤', '기타': '🎸', '베이스': '<img src="https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/base_icon.png" style="height:1em;vertical-align:middle">', '키보드': '🎹', '드럼': '🥁' };
+        const INST_EMOJI = { '보컬': '🎤', '기타': '🎸', '베이스': '<img src="/base_icon.png" style="height:1em;vertical-align:middle">', '키보드': '🎹', '드럼': '🥁' };
         function instBadges(instruments) {
             if (!instruments) return '';
             const insts = instruments.split(',').map(s => s.trim()).filter(Boolean);
@@ -2356,51 +2387,55 @@
             }).join('');
         }
 
+        // 내 예약(2026-12-23 정돈): [예정|지난] 탭 — 예정은 가까운 날짜부터, 지난 것은 최근부터. 날짜는 일정표와 같은 타일(월 띠·일) + 요일.
+        // 이미 시작한 예약은 취소·멤버 수정 버튼이 없다(지난 예약을 지우면 참여횟수 기록이 사라진다 — 서버도 지난 날짜 삭제를 막음).
         function renderMyPage(container) {
-            const allRes = state.reservations
-                .filter(r => r.kakao_id === state.user.kakaoId)
-                .sort((a, b) => new Date(b.res_date) - new Date(a.res_date));
-
-            if (allRes.length === 0) {
+            const mine = state.reservations.filter(r => r.kakao_id === state.user.kakaoId);
+            if (mine.length === 0) {
                 container.innerHTML = '<p style="text-align:center; padding: 40px; color: var(--wds-gray-500);">예약 내역이 없습니다.</p>';
                 return;
             }
-
+            const started = (r) => !isReservationEditable({ ...r, status: 'approved' });
+            const upcoming = mine.filter(r => !started(r)).sort((a, b) => (a.res_date + a.start_time).localeCompare(b.res_date + b.start_time));
+            const past = mine.filter(started).sort((a, b) => (b.res_date + b.start_time).localeCompare(a.res_date + a.start_time));
+            const tab = state.myResTab === 'past' ? 'past' : 'upcoming';
+            const allRes = tab === 'past' ? past : upcoming;
             const { items: myRes, page, totalPages, total } = getPaged(allRes, 'myRes');
-            const list = document.createElement('div');
-            list.className = 'my-res-list';
-            myRes.forEach(r => {
-                const item = document.createElement('div');
-                item.className = 'my-res-item';
-                const endIdx = TIMES.indexOf(r.end_time);
-                const endTimeDisplay = TIMES[endIdx + 1] || '23:00';
-                const statusMap = { pending: ['status-pending', '승인 대기'], approved: ['status-approved', '승인됨'], rejected: ['status-rejected', '거절됨'] };
+            const statusMap = { pending: ['status-pending', '승인 대기'], approved: ['status-approved', '승인됨'], rejected: ['status-rejected', '거절됨'] };
+            const rowsHtml = myRes.map(r => {
+                const endTimeDisplay = TIMES[TIMES.indexOf(r.end_time) + 1] || '23:00';
+                const hours = Math.max(1, TIMES.indexOf(r.end_time) - TIMES.indexOf(r.start_time) + 1);
                 const [statusClass, statusText] = statusMap[r.status] || statusMap['pending'];
-                const canCancel = r.status !== 'rejected';
-                const editable = isReservationEditable(r);
-                item.style.flexWrap = 'wrap';
-                item.style.rowGap = '6px';
-                const etcLine = r.participant_etc
-                    ? `<div style="flex-basis:100%;font-size:0.76rem;color:#e07b00;padding-top:2px">📝 기타: ${escapeHtml(r.participant_etc)}</div>`
-                    : '';
+                const [y, mo, d] = String(r.res_date).split('-').map(Number);
+                const dow = new Date(y, mo - 1, d).getDay();
+                const isPast = tab === 'past';
+                const canCancel = !isPast && r.status !== 'rejected';
+                const editable = !isPast && isReservationEditable(r);
                 const pNames = participantNames(r);
-                const membersLine = pNames
-                    ? `<div style="flex-basis:100%;font-size:0.76rem;color:var(--wds-primary);padding-top:2px">👥 멤버: ${escapeHtml(pNames)}</div>`
-                    : '';
-                item.innerHTML = `
-                    <div class="my-res-info">
-                        <div class="my-res-date">${r.res_date} <span class="status-badge sm ${statusClass}" style="margin-left:8px">${statusText}</span></div>
-                        <div class="my-res-time">${r.start_time} ~ ${endTimeDisplay}</div>
+                return `<div class="gt-res-row${isPast ? ' past' : ''}">
+                    <div class="gt-day-cal${isPast ? ' dim' : ''}" aria-hidden="true"><i>${mo}월</i><b>${d}</b></div>
+                    <div class="gt-res-main">
+                        <div class="gt-res-l1"><b>${'일월화수목금토'[dow]}요일 ${r.start_time} ~ ${endTimeDisplay}</b><span class="status-badge sm ${statusClass}">${statusText}</span></div>
+                        <div class="gt-res-l2">${hours}시간${pNames ? ` · ${escapeHtml(pNames)}` : ''}</div>
+                        ${r.participant_etc ? `<div class="gt-res-l2 etc">기타: ${escapeHtml(r.participant_etc)}</div>` : ''}
+                        ${(editable || canCancel) ? `<div class="gt-res-act">
+                            ${editable ? `<button class="gaa-btn gaa-btn-xs gaa-btn-secondary" type="button" onclick="openEditParticipantsModal('${r.id}')">멤버 수정</button>` : ''}
+                            ${canCancel ? `<button class="gaa-btn gaa-btn-xs gaa-btn-ghost-danger" type="button" onclick="cancelReservation('${r.id}')">예약 취소</button>` : ''}
+                        </div>` : ''}
                     </div>
-                    <div style="display:flex;gap:6px;flex-shrink:0">
-                        ${editable ? `<button class="gaa-btn gaa-btn-primary" type="button" onclick="openEditParticipantsModal('${r.id}')">멤버 수정</button>` : ''}
-                        ${canCancel ? `<button class="gaa-btn gaa-btn-sm gaa-btn-danger" type="button" onclick="cancelReservation('${r.id}')">취소</button>` : ''}
-                    </div>
-                    ${membersLine}${etcLine}`;
-                list.appendChild(item);
-            });
-            container.appendChild(list);
-            container.insertAdjacentHTML('beforeend', pagerHTML('myRes', page, totalPages, total));
+                </div>`;
+            }).join('');
+            container.innerHTML = `
+                <div class="gt-sched-seg" id="myResSeg">
+                    <button type="button" class="${tab === 'upcoming' ? 'on' : ''}" onclick="gtMyResTab('upcoming')">예정 ${upcoming.length}</button>
+                    <button type="button" class="${tab === 'past' ? 'on' : ''}" onclick="gtMyResTab('past')">지난 예약 ${past.length}</button>
+                </div>
+                ${allRes.length ? `<div class="gt-res-list">${rowsHtml}</div>` : `<p style="text-align:center;padding:30px 0;color:var(--wds-gray-500);font-size:0.9rem">${tab === 'past' ? '지난 예약이 없습니다.' : '예정된 예약이 없습니다.'}</p>`}
+                ${pagerHTML('myRes', page, totalPages, total)}`;
+        }
+        function gtMyResTab(tab) {
+            state.myResTab = tab; state.paging.myRes = 0;
+            if (state.gatheoTab === 'mypage') renderMypageSubView(); else render();
         }
 
         async function renderAdminPage(container) {

@@ -419,6 +419,7 @@
             requestAnimationFrame(() => el.classList.add('on'));
             const res = document.getElementById('showsBookResult');
             if (res) res.textContent = '';
+            gaaPrefill('showName', 'showPhone');
             el._esc = (e) => { if (e.key === 'Escape') closeBookingSheet(); };
             document.addEventListener('keydown', el._esc);
             if (window.matchMedia && matchMedia('(hover:hover)').matches) setTimeout(() => document.getElementById('showName')?.focus({ preventScroll: true }), 250); // 터치 기기는 키보드가 바로 올라오지 않게

@@ -1293,6 +1293,7 @@
             document.body.classList.add('cm-sheet-open');
             requestAnimationFrame(() => wrap.classList.add('on'));
             cmApplyCond(); // 조건부 질문 초기 표시·번호
+            gaaPrefill('ca_name', 'ca_phone');
             wrap._esc = (e) => { if (e.key === 'Escape') cmApplySheetClose(); };
             document.addEventListener('keydown', wrap._esc);
             if (window.matchMedia && matchMedia('(hover:hover)').matches) setTimeout(() => document.getElementById('ca_name')?.focus({ preventScroll: true }), 250); // 터치 기기는 키보드가 바로 올라오지 않게
@@ -1794,8 +1795,29 @@
             }
 
             state.communityApplicationCounts[id] = (state.communityApplicationCounts[id] || 0) + 1;
-            showToast('신청이 완료되었습니다! 감사합니다.');
-            renderCommunityDetail(id);
+            await renderCommunityDetail(id);
+            cmApplyDoneSheet(meeting, name);
+        }
+        // 신청 완료 화면(2026-12-23) — 종전엔 짧은 알림만 떴다 사라져 접수됐는지·어디서 다시 보는지 알기 어려웠다
+        function cmApplyDoneSheet(meeting, name) {
+            const when = meeting.meeting_date ? `${_cmDateLong(meeting.meeting_date)}${meeting.meeting_time ? ' ' + escapeHtml(String(meeting.meeting_time)) : ''}` : '상시 모집 · 일정 협의';
+            const fee = communityIsFreeMeeting(meeting.fee) ? '무료' : (meeting.fee ? escapeHtml(meeting.fee) : '미정');
+            gtSheetOpen('신청 완료', `<div class="cm-done" id="cmApplyDone">
+                <div class="cm-done-ico" aria-hidden="true">✓</div>
+                <h4>${escapeHtml(name)}님, 신청이 접수됐어요</h4>
+                <p>신청 내용은 모임장에게 바로 전달됐습니다.</p>
+                <dl>
+                    <div><dt>모임</dt><dd>${escapeHtml(meeting.title || '')}</dd></div>
+                    <div><dt>일시</dt><dd>${when}</dd></div>
+                    ${meeting.location ? `<div><dt>장소</dt><dd>${escapeHtml(meeting.location)}</dd></div>` : ''}
+                    <div><dt>참여비</dt><dd>${fee}</dd></div>
+                </dl>
+                <p class="cm-done-note">신청 확인·취소는 커뮤니티 목록 위 [신청 조회]에서 신청할 때 적은 이름과 연락처로 할 수 있어요.</p>
+                <div class="cm-done-act">
+                    <button type="button" class="gaa-btn gaa-btn-secondary" onclick="gtSheetClose();renderCommunityMyApps()">신청 조회</button>
+                    <button type="button" class="gaa-btn gaa-btn-primary" onclick="gtSheetClose()">확인</button>
+                </div>
+            </div>`);
         }
 
         async function deleteCommunityApplication(meetingId, appId) {
@@ -2081,7 +2103,7 @@
                     { title:'주저하는 연인들을 위해', artist:'잔나비',        vibe:'무난한 코드 진행으로 어쿠스틱 스트로크 연습에 좋음' },
                     { title:'서른 즈음에',             artist:'김광석',        vibe:'어쿠스틱 기타 입문의 클래식, 단순한 코드로 감성 연습' },
                 ]},
-            bassist:     { name:'베이스', emoji:'<img src="https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/base_icon.png" style="height:1em;vertical-align:middle">', imgSrc:'https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/base_icon.png', color:'#45B7D1', desc:'없어선 안 될 기둥. 그루브와 안정감으로 밴드 전체를 완성시키는 든든한 존재입니다.',
+            bassist:     { name:'베이스', emoji:'<img src="/base_icon.png" style="height:1em;vertical-align:middle">', imgSrc:'/base_icon.png', color:'#45B7D1', desc:'없어선 안 될 기둥. 그루브와 안정감으로 밴드 전체를 완성시키는 든든한 존재입니다.',
                 songs:[
                     { title:'청춘',                    artist:'산울림',  vibe:'단순한 라인 반복으로 베이스 입문에 추천되는 정석곡' },
                     { title:'말달리자',                artist:'크라잉넛', vibe:'빠른 8비트 펑크 라인으로 리듬감 연습에 최적' },
@@ -2445,7 +2467,7 @@
                     <h3 style="font-size:0.8rem;font-weight:700;color:var(--wds-gray-500);letter-spacing:0.06em;margin:0 0 12px;text-transform:uppercase">🎯 성향 테스트</h3>
                     <div style="display:flex;flex-direction:column;gap:14px;">
                         <div onclick="startCommunityTest('inst')" style="background:linear-gradient(135deg,#FF6B6B,#F7B731);border-radius:16px;padding:24px 20px;cursor:pointer;color:#fff;text-align:center;transition:transform 0.15s;" onmouseenter="this.style.transform='scale(1.02)'" onmouseleave="this.style.transform='scale(1)'">
-                            <div style="font-size:2.2rem;margin-bottom:8px">🎸🥁🎤🎹<img src="https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/base_icon.png" style="height:1em;vertical-align:middle"></div>
+                            <div style="font-size:2.2rem;margin-bottom:8px">🎸🥁🎤🎹<img src="/base_icon.png" style="height:1em;vertical-align:middle"></div>
                             <div style="font-size:1.05rem;font-weight:700;margin-bottom:4px">나에게 어울리는 악기 세션은?</div>
                             <div style="font-size:0.82rem;opacity:0.9">8가지 일상 질문으로 알아보는 나만의 악기 포지션</div>
                         </div>

@@ -2490,3 +2490,83 @@
         .role-guide > summary i { margin-left: auto; font-style: normal; font-size: 1.1rem; line-height: 1; color: var(--wds-gray-400); transform: rotate(90deg); transition: transform 0.15s; }
         .role-guide[open] > summary { margin-bottom: 12px; }
         .role-guide[open] > summary i { transform: rotate(-90deg); }
+        /* 내 예약 목록(2026-12-23): 날짜 타일 + 요일·시간·상태 + 작은 버튼 줄 */
+        .gt-res-list { display: flex; flex-direction: column; gap: 10px; }
+        .gt-res-row { --day-c: var(--wds-primary); display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--wds-gray-200); border-radius: 14px; background: var(--wds-white); }
+        .gt-res-row.past { --day-c: #8a93a3; }
+        .gt-res-row .gt-day-cal i { font-size: 0.8rem; }
+        .gt-res-row.past .gt-day-cal b { color: var(--wds-gray-600); }
+        .gt-res-main { flex: 1; min-width: 0; }
+        .gt-res-l1 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+        .gt-res-l1 b { font-size: 0.98rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; }
+        .gt-res-row.past .gt-res-l1 b { color: var(--wds-gray-700); font-weight: 700; }
+        .gt-res-l2 { margin-top: 4px; font-size: 0.82rem; color: var(--wds-gray-600); line-height: 1.5; overflow-wrap: anywhere; }
+        .gt-res-l2.etc { color: #c46200; }
+        .gt-res-act { display: flex; gap: 6px; margin-top: 10px; }
+        body.dark .gt-res-row { background: var(--wds-gray-100); border-color: var(--wds-gray-300); }
+        body.dark .gt-res-l2.etc { color: #ffb866; }
+        /* 참여횟수: 0회 멤버는 접힌 목록 */
+        .gt-stat-zero { margin-top: 10px; border: 1px solid var(--wds-gray-200); border-radius: 10px; background: var(--wds-white); }
+        .gt-stat-zero summary { list-style: none; min-height: 40px; display: flex; align-items: center; padding: 0 12px; font-size: 0.84rem; font-weight: 700; color: var(--wds-gray-600); cursor: pointer; }
+        .gt-stat-zero summary::-webkit-details-marker { display: none; }
+        .gt-stat-zero summary::after { content: '›'; margin-left: auto; transform: rotate(90deg); color: var(--wds-gray-400); }
+        .gt-stat-zero[open] summary::after { transform: rotate(-90deg); }
+        .gt-stat-zero > div { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 12px 12px; }
+        .gt-stat-zero > div span { padding: 3px 9px; border-radius: 999px; background: var(--wds-gray-100); color: var(--wds-gray-700); font-size: 0.78rem; font-weight: 600; }
+        .gt-stat-zero > div span.me { background: var(--wds-primary-light); color: var(--wds-primary); }
+        body.dark .gt-stat-zero { background: var(--wds-gray-100); border-color: var(--wds-gray-300); }
+        body.dark .gt-stat-zero > div span { background: var(--wds-gray-200); }
+        .gaa-acc-copy { display: inline-flex; align-items: center; min-height: 28px; margin: 2px 0 2px 4px; padding: 0 10px; border: 1px solid var(--wds-primary); border-radius: 8px; background: var(--wds-white); color: var(--wds-primary); font: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer; vertical-align: middle; white-space: nowrap; }
+        .band-kv .gaa-acc-copy { margin: 6px 0 0; align-self: flex-start; width: fit-content; }
+        body.dark .gaa-acc-copy { background: transparent; }
+        /* 예약 화면 아래 고정 띠(2026-12-23) — bottom 은 하단 탭 높이로 JS 가 넣는다. iOS 때문에 backdrop-filter 금지 */
+        .gt-res-sticky { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--wds-white); border-top: 1px solid var(--wds-gray-200); box-shadow: 0 -4px 14px rgba(0,0,0,0.06); }
+        .gt-res-sticky-info { flex: 1; min-width: 0; }
+        .gt-res-sticky-info b { display: block; font-size: 0.98rem; font-weight: 800; color: var(--wds-black); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .gt-res-sticky-info small { display: block; margin-top: 2px; font-size: 0.78rem; color: var(--wds-gray-600); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .gt-res-sticky-info em { font-style: normal; font-weight: 700; }
+        .gt-res-sticky-info em.ok { color: #0a7d4f; }
+        .gt-res-sticky-info em.wait { color: #c46200; }
+        .gt-res-sticky .gaa-btn { flex: none; min-width: 104px; }
+        body.dark .gt-res-sticky { background: var(--wds-gray-100); border-top-color: var(--wds-gray-300); }
+        body.dark .gt-res-sticky-info em.ok { color: #5fd6b3; }
+        body.dark .gt-res-sticky-info em.wait { color: #ffb866; }
+        /* 커뮤니티 신청 완료 시트(2026-12-23) */
+        .cm-done { text-align: center; padding: 4px 2px 6px; }
+        .cm-done-ico { width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 50%; background: #e6f6ef; color: #0a7d4f; font-size: 1.6rem; font-weight: 800; line-height: 52px; }
+        .cm-done h4 { margin: 0 0 4px; font-size: 1.08rem; font-weight: 800; color: var(--wds-black); }
+        .cm-done p { margin: 0; font-size: 0.86rem; color: var(--wds-gray-600); line-height: 1.6; }
+        .cm-done dl { margin: 16px 0 12px; padding: 4px 14px; border-radius: 12px; background: var(--wds-gray-50); text-align: left; }
+        .cm-done dl > div { display: flex; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--wds-gray-200); }
+        .cm-done dl > div:last-child { border-bottom: 0; }
+        .cm-done dt { flex: none; width: 52px; font-size: 0.8rem; color: var(--wds-gray-500); }
+        .cm-done dd { margin: 0; flex: 1; min-width: 0; font-size: 0.9rem; font-weight: 700; color: var(--wds-black); overflow-wrap: anywhere; }
+        .cm-done-note { font-size: 0.8rem !important; }
+        .cm-done-act { display: flex; gap: 8px; margin-top: 16px; }
+        .cm-done-act .gaa-btn { flex: 1; }
+        body.dark .cm-done-ico { background: rgba(0,184,148,0.18); color: #5fd6b3; }
+        body.dark .cm-done dl { background: var(--wds-gray-200); }
+        /* 공간 대관 › 공간 소개 항목별(2026-12-23) */
+        .perf-info-lead { margin: 0 0 14px; font-size: 0.9rem; line-height: 1.65; color: var(--wds-gray-700); }
+        .perf-info-sec { padding: 12px 0; border-top: 1px solid var(--wds-gray-100); }
+        .perf-info-sec h4 { margin: 0 0 8px; font-size: 0.8rem; font-weight: 700; color: var(--wds-gray-500); }
+        .perf-info-addr { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 0.94rem; font-weight: 700; color: var(--wds-black); }
+        .perf-info-btns { display: inline-flex; gap: 6px; }
+        .perf-info-btns .gaa-acc-copy { margin: 0; text-decoration: none; }
+        .perf-info-gear { margin: 0; }
+        .perf-info-gear > div { display: flex; gap: 12px; padding: 5px 0; }
+        .perf-info-gear dt { flex: none; width: 52px; font-size: 0.84rem; color: var(--wds-gray-500); }
+        .perf-info-gear dd { margin: 0; flex: 1; min-width: 0; font-size: 0.88rem; font-weight: 600; color: var(--wds-black); line-height: 1.5; overflow-wrap: anywhere; }
+        .perf-info-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .perf-info-chips span { padding: 5px 11px; border-radius: 999px; background: var(--wds-gray-100); color: var(--wds-gray-800); font-size: 0.82rem; font-weight: 600; }
+        body.dark .perf-info-sec { border-top-color: var(--wds-gray-300); }
+        body.dark .perf-info-chips span { background: var(--wds-gray-200); }
+        /* 마이 › 수정: 음악 취향·비밀번호는 접어 둔다(2026-12-23 — 저장 버튼까지 한참 내려가야 했다) */
+        .gt-edit-fold { border: 1px solid var(--wds-gray-200); border-radius: 10px; padding: 0 12px; }
+        .gt-edit-fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-size: 0.86rem; font-weight: 700; color: var(--wds-gray-800); }
+        .gt-edit-fold > summary::-webkit-details-marker { display: none; }
+        .gt-edit-fold > summary small { font-size: 0.76rem; font-weight: 500; color: var(--wds-gray-500); }
+        .gt-edit-fold > summary::after { content: '›'; margin-left: auto; font-size: 1.1rem; color: var(--wds-gray-400); transform: rotate(90deg); }
+        .gt-edit-fold[open] > summary::after { transform: rotate(-90deg); }
+        .gt-edit-fold[open] { padding-bottom: 12px; }
+        body.dark .gt-edit-fold { border-color: var(--wds-gray-300); }

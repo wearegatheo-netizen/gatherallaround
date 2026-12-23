@@ -111,6 +111,7 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     r = await db(mem, 'reservations', [['insert', [{ res_date: d, start_time: '12:00', end_time: '12:00' }]]]); ok('입금 대기 대관과 겹침', r.error && r.error.code === 'SLOT_TAKEN');
     canned = {};
     r = await db(mem, 'reservations', [['delete'], ['eq', 'id', 'r1']]); ok('멤버 취소는 본인 것만', !r.error && last().path.includes('kakao_id=eq.k-member'), last().path);
+    ok('멤버 취소는 오늘 이후 예약만(지난 예약은 참여횟수 기록)', /res_date=gte\.\d{4}-\d{2}-\d{2}/.test(last().path), last().path);
     r = await db(sup, 'reservations', [['delete'], ['eq', 'id', 'r1']]); ok('운영 총괄은 전체 취소', !r.error && !last().path.includes('kakao_id=eq.'));
     r = await db(mgr, 'reservations', [['delete'], ['eq', 'id', 'r1']]); ok('세션장 취소는 본인 것만', last().path.includes('kakao_id=eq.k-mgr'));
     r = await db(mem, 'reservations', [['update', { status: 'approved' }], ['eq', 'id', 'r1']]); ok('멤버 승인 거부', !!r.error && !log.length);

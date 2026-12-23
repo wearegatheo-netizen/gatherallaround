@@ -460,6 +460,13 @@
 - **스크립트 파일 누락 자동 복구(2026-12-23, 오류 기록 「initApp is not defined」·「applyTheme is not defined」 각 2회·PC·비로그인)**: 본 스크립트 8개 중 하나가 내려받기에 실패하면(순간 통신 끊김 — 원인은 추정) 마지막 파일이 그 파일의 함수를 불러 화면이 멈췄다.
   `js/app-8-shows.js` 머리의 `_gaaMissingAssets` — 파일 1~7 마다 대표 함수 하나(`gaaTrack`·`initApp`·`removeMemberNow`·`renderPerfStep1`·`renderCommunityList`·`bandGuideHTML`·`applyTheme`)를 `typeof` 로 확인해 빠졌으면 **한 번만** `location.reload()`(`sessionStorage.gaa_asset_retry`, 정상 로딩 때 지움), 다시 실패하면 맨 위 안내 띠 `#gaaAssetFail`([새로고침]). 빠진 상태에선 `initApp()` 을 부르지 않는다.
   **대표 함수 이름을 바꾸거나 다른 파일로 옮기면 이 목록도 같이**(`tests/assets-unit.mjs` 가 그 번호 파일에 함수가 있는지 검사). 재현 scratchpad `assetfail.js`(app-2 요청을 한 번/계속 끊음).
+- **사용자 편의 전면 점검(2026-12-23, 「일정표처럼 개선할 곳 전면 체크」 → 9건 전부)**: 폰 폭 캡처(scratchpad `qa3/gatheo.js`·`perf.js`, `ux/cm-shot.js`·`shows-shot.js` = 테스트 사본에 캡처만 끼움, `ux/sheet.py` 로 모아 붙임)로 훑은 결과.
+  ① **내 예약**(`renderMyPage`): [예정 N|지난 예약 N] 탭(`#myResSeg`, `state.myResTab`, `gtMyResTab`) — 예정은 가까운 날짜부터·지난 것은 최근부터, 줄 `.gt-res-row`(날짜 타일 `.gt-day-cal` 월 띠·일 + 「수요일 14:00 ~ 16:00」·상태 칩·시간/멤버 + [멤버 수정][예약 취소] xs 버튼). **이미 시작한 예약엔 버튼이 없고 서버도 본인 삭제에 `res_date=gte.<오늘>` 필터**(`POLICY.reservations` delete; 운영 총괄은 전부) — 지난 예약을 지우면 참여횟수(`countParticipationDates` 는 예약 기록 기준)가 줄던 문제.
+  ② **예약 화면 고정 띠** `#gtResSticky.gt-res-sticky`(`gtResStickyUpdate` ← `renderParticipantSelector`): 주간에서 시간을 고르면 하단 탭 위에 「12/16(수) 10:00 ~ 12:00 · 2시간 · 바로 확정|승인 후 확정」 + [예약하기](`gtResStickySubmit` → 폼 `requestSubmit`), 원래 `.submit-btn` 은 그동안 숨김. bottom 은 하단 탭 높이를 JS 로.
+  ③ **계좌 복사** `gaaCopyAccount()`·버튼 조각 `GAA_ACC_COPY_BTN`(`.gaa-acc-copy`, 계좌번호만 복사) — 대관 조회 입금 안내·합주팀 회차 카드. ④ **커뮤니티 신청 완료 시트** `cmApplyDoneSheet(meeting, name)`(`#cmApplyDone`: 모임·일시·장소·참여비 + [신청 조회][확인]; 종전 토스트 대신).
+  ⑤ **대관 공간 소개는 항목별** `PERF_SPACE_INFO` → `perfSpaceInfoHTML()`(한 줄 소개 · 위치(+[지도 보기] 카카오맵 검색 링크·[주소 복사] `perfCopyAddress`) · 구비 장비 표 · 편의시설 칩) — 옛 `PERF_SPACE_DESC_DEFAULT` 긴 글은 삭제. ⑥ **자동 채움** `gaaPrefill(nameId, phoneId)`: 게더링 로그인 상태면 대관(`goPerfStep2`)·공연 예매 시트·커뮤니티 신청 시트의 빈 이름·연락처 칸을 내 프로필(`_gtMe`)로.
+  ⑦ **참여횟수**: 0회는 순위에서 빼고 `<details class="gt-stat-zero">` 「아직 참여 기록이 없는 멤버 N명」. ⑧ **마이 › 수정**: 음악 취향 `#gtTasteFold`·비밀번호 변경 `#gtPwFold` 를 `<details class="gt-edit-fold">` 로 접음(저장 버튼이 한 화면 안). ⑨ **베이스 아이콘**은 `/base_icon.png`(종전 raw.githubusercontent 주소 8곳).
+  테스트 `tests/gatheo-api-unit.mjs`(240)·`tests/ui-gatheo-account.js`(비밀번호 접힘을 펼친 뒤 검사). 화면 테스트는 `xargs -P 6` 으로 나눠 동시에 돌리면 1분쯤.
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.

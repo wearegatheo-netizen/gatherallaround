@@ -250,7 +250,7 @@ const GOOD = 'a'.repeat(56), BAD = 'b'.repeat(56);
     await p.click('#gtKakaoLinkRow'); await p.waitForSelector('#gtLinkFail', { timeout: 5000 }).catch(() => {});
     chk('8b 카카오 SDK 가 없으면 그 이유를 안내', /불러오지 못했습니다/.test(await p.evaluate(() => (document.getElementById('gtLinkFail') || {}).innerText || '')));
     // 마이 › 수정 폼의 「재설정 메일 받기」는 작은 글자 링크(세로로 길지 않게)
-    await p.evaluate(() => { gtSheetClose(); showMypageEditForm(); });
+    await p.evaluate(() => { gtSheetClose(); showMypageEditForm(); const f = document.getElementById('gtPwFold'); if (f) f.open = true; }); // 비밀번호 변경은 접혀 있다(2026-12-23)
     const h = await p.evaluate(() => { const b = document.querySelector('#mypageEditForm button[onclick^="gtSendMyPwReset"]'); const r = document.getElementById('changePwResult'); const pw = document.querySelector('#mypageEditForm button[onclick="handleChangePassword()"]');
       return b && r && pw ? { link: Math.round(b.getBoundingClientRect().height), gap: Math.round(b.getBoundingClientRect().bottom - pw.getBoundingClientRect().bottom), res: Math.round(r.getBoundingClientRect().height) } : null; });
     chk('8b 재설정 메일 링크는 한 줄 높이(버튼 아래 40px 안), 빈 결과칸은 자리 안 차지', !!h && h.link <= 24 && h.gap <= 40 && h.res === 0, JSON.stringify(h));

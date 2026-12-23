@@ -416,7 +416,8 @@ export const POLICY = {
             if (a.mgr) return {};
             return subset(keys, ['participant_ids', 'participant_etc']) ? {} : deny(NEED_ROLE);
         }
-        if (spec.op === 'delete') return a.sup ? {} : { extra: [`kakao_id=eq.${enc(a.uid)}`] };
+        // 본인 취소는 오늘 이후 예약만(2026-12-23) — 지난 예약을 지우면 참여횟수 기록이 사라진다. 운영 총괄은 전부.
+        if (spec.op === 'delete') return a.sup ? {} : { extra: [`kakao_id=eq.${enc(a.uid)}`, `res_date=gte.${enc(kstToday())}`] };
         return deny(NEED_ROLE);
     },
 

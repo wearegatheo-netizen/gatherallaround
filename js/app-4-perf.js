@@ -18,7 +18,31 @@
             'https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/studio10.png',
             'https://raw.githubusercontent.com/wearegatheo-netizen/gatherallaround/master/studio11.jpg',
         ];
-        const PERF_SPACE_DESC_DEFAULT = `안녕하세요.\n\n신촌역 5분 거리 프리미엄 밴드스튜디오\n게더 올 어라운드(Gather all around)입니다 :-)\n\n위치  |\n서울 서대문구 연세로5나길 33 지하 1층\n\n구비 장비  |\n마이크: Sennheiser e845s (2EA)\n키보드: Yamaha S90\n드럼: Mapex Mars + Yamaha Recording Custom Aluminum 6.5\n믹서: Behringer XR-18\n스피커: Yamaha DBR 15 (2EA)\n앰프: Blackstar Soloist 60 / Fender Champion 100 / Fender Rumble 500\n\n편의시설  |\n캠핑용 테이블 (2EA) 및 의자 (15EA)\n빔스크린 (110인치)\n싱크대 / 내부 화장실\n다양한 보드게임\n\n리허설·소규모공연·쇼케이스·파티 촬영 등 다양한 용도로 대관 가능합니다 🙌`;
+        // 공간 소개(2026-12-23 정돈): 긴 글 한 덩어리 대신 항목별 — 위치(지도·주소 복사)·구비 장비(표)·편의시설(칩). 내용을 바꾸려면 이 상수만.
+        const PERF_SPACE_INFO = {
+            lead: '신촌역 5분 거리 밴드 스튜디오 게더 올 어라운드입니다. 리허설·소규모 공연·쇼케이스·파티·촬영 등 다양한 용도로 대관할 수 있어요.',
+            address: '서울 서대문구 연세로5나길 33 지하 1층',
+            mapQuery: '서울 서대문구 연세로5나길 33',
+            gear: [['마이크', 'Sennheiser e845s (2EA)'], ['키보드', 'Yamaha S90'], ['드럼', 'Mapex Mars + Yamaha Recording Custom Aluminum 6.5'], ['믹서', 'Behringer XR-18'],
+                ['스피커', 'Yamaha DBR 15 (2EA)'], ['앰프', 'Blackstar Soloist 60 / Fender Champion 100 / Fender Rumble 500']],
+            amenities: ['캠핑용 테이블 2개', '의자 15개', '빔스크린 110인치', '싱크대', '내부 화장실', '보드게임'],
+        };
+        function perfSpaceInfoHTML() {
+            const i = PERF_SPACE_INFO;
+            return `<p class="perf-info-lead">${escapeHtml(i.lead)}</p>
+                <div class="perf-info-sec"><h4>위치</h4>
+                    <div class="perf-info-addr"><span id="perfAddrText">${escapeHtml(i.address)}</span>
+                        <span class="perf-info-btns"><a class="gaa-acc-copy" href="https://map.kakao.com/link/search/${encodeURIComponent(i.mapQuery)}" target="_blank" rel="noopener">지도 보기</a><button type="button" class="gaa-acc-copy" onclick="perfCopyAddress()">주소 복사</button></span></div></div>
+                <div class="perf-info-sec"><h4>구비 장비</h4>
+                    <dl class="perf-info-gear">${i.gear.map(g => `<div><dt>${escapeHtml(g[0])}</dt><dd>${escapeHtml(g[1])}</dd></div>`).join('')}</dl></div>
+                <div class="perf-info-sec"><h4>편의시설</h4>
+                    <div class="perf-info-chips">${i.amenities.map(a => `<span>${escapeHtml(a)}</span>`).join('')}</div></div>`;
+        }
+        function perfCopyAddress() {
+            const t = PERF_SPACE_INFO.address, done = () => showToast('주소를 복사했어요.');
+            try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(done).catch(() => gaaCopySheet(t, '주소')); return; } } catch (_) {}
+            gaaCopySheet(t, '주소');
+        }
         const PERF_HOW_FOUND_OPTS = ['인스타그램', '유튜브', '지인 추천', '네이버/구글 검색', '직접 방문'];
 
         let _perfState = {
@@ -201,8 +225,7 @@
         }
         function renderPerfStep1() {
             const container = document.getElementById('perf-step-container');
-            // 공간 소개글은 코드에 하드코딩(PERF_SPACE_DESC_DEFAULT). 수정 필요 시 그 상수를 변경.
-            const savedDesc = PERF_SPACE_DESC_DEFAULT;
+            // 공간 소개는 코드에 고정(PERF_SPACE_INFO → perfSpaceInfoHTML). 수정 필요 시 그 상수를 변경.
             // 사진을 누르면 전체 화면 라이트박스(perfPhotoOpen) — 좌우 넘김·스와이프·키보드
             // 2026-11-24: 목록에는 경량 WebP(img/portal/<이름>.webp, 장당 20~100KB)만 — 원본(0.7~3.6MB × 11장)은 라이트박스에서만 받는다.
             //    앞 두 장만 바로, 나머지는 보일 때(loading=lazy). 경량본이 없으면 원본으로 한 번 되돌리고 그것도 실패하면 숨김.
@@ -252,7 +275,7 @@
                     <div class="perf-col-info">
                         <div class="gt-card">
                             <div class="perf-section-title">공간 소개</div>
-                            <div class="perf-desc-text" id="perfDescText">${escapeHtml(savedDesc)}</div>
+                            <div class="perf-space-info" id="perfDescText">${perfSpaceInfoHTML()}</div>
                         </div>
                         <details class="sx-acc"><summary>유의사항<small>엔지니어 비상주 · 장비 안내</small></summary>
                             <div class="perf-price-table">
@@ -589,6 +612,7 @@
             if (_perfState.startSlot === null || _perfState.endSlot === null) return;
             gaaTrack('perf_form_view');
             renderPerfStep2();
+            gaaPrefill('perfName', 'perfPhone');
         }
 
         function renderPerfStep2() {
@@ -904,7 +928,7 @@
                 chip = ['⏳ 입금 대기', '#FEF3C7', '#92400E'];
                 const leftMs = Math.max(0, PERF_EXPIRE_MS - (Date.now() - new Date(b.created_at).getTime()));
                 const leftH = Math.floor(leftMs / 3600000), leftM = Math.floor((leftMs % 3600000) / 60000);
-                note = `이용요금(<strong>${fee.toLocaleString()}원</strong>${audienceTbd ? ' + 당일 추가분' : ''})을 <strong>${GAA_RULES.BANK_NAME} ${GAA_RULES.BANK_ACCOUNT}(${GAA_RULES.BANK_HOLDER})</strong> 계좌로 입금해주시면 예약이 확정됩니다. `
+                note = `이용요금(<strong>${fee.toLocaleString()}원</strong>${audienceTbd ? ' + 당일 추가분' : ''})을 <strong>${GAA_RULES.BANK_NAME} ${GAA_RULES.BANK_ACCOUNT}(${GAA_RULES.BANK_HOLDER})</strong> ${GAA_ACC_COPY_BTN} 계좌로 입금해주시면 예약이 확정됩니다. `
                     + `남은 확정 기한은 약 <strong>${leftH > 0 ? leftH + '시간 ' : ''}${leftM}분</strong>이며, 기한 내 확정되지 않으면 자동 취소됩니다.`;
             }
             // 본인 취소: 입금 대기·확정 건만 (만료·거절·취소 건은 불가)

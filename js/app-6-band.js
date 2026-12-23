@@ -2197,7 +2197,7 @@
                 ${bandCycleSummaryHTML(profile, info)}${extNote}
                 <div class="band-kv-grid" style="margin-top:10px">
                     <div class="band-kv"><span>이용료(4주)</span><strong>${bandWon(profile.band_fee) || '-'}</strong></div>
-                    <div class="band-kv"><span>입금 계좌</span><strong>${escHtml(BAND_BANK_LINE_UI)}</strong></div>
+                    <div class="band-kv"><span>입금 계좌</span><strong>${escHtml(BAND_BANK_LINE_UI)}</strong>${GAA_ACC_COPY_BTN}</div>
                 </div>
                 <details class="band-skip-past" id="bandMyPayHist"><summary class="band-muted">납부 내역 ${rows.length}건 보기</summary><div class="band-pay-hist">${bandPaymentHistoryHTML(profile, rows, { readOnly: true })}</div></details>
                 <div class="band-muted" style="margin-top:4px">입금일에 안내 문자를 보내드립니다. 내역이 다르면 요청사항으로 알려주세요.</div>`;
