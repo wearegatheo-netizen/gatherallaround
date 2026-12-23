@@ -2570,3 +2570,9 @@
         .gt-edit-fold[open] > summary::after { transform: rotate(-90deg); }
         .gt-edit-fold[open] { padding-bottom: 12px; }
         body.dark .gt-edit-fold { border-color: var(--wds-gray-300); }
+        /* 참여횟수: 순위 기준(합계·예약·일정표) + 줄마다 두 수 따로(2026-12-23) */
+        .gt-stat-basis { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-size: 0.8rem; font-weight: 600; color: var(--wds-gray-600); }
+        .gt-stat-split { display: flex; gap: 10px; margin: 0 0 5px; font-size: 0.76rem; color: var(--wds-gray-500); }
+        .gt-stat-split b { font-weight: 700; color: var(--wds-gray-800); }
+        .gt-stat-split span.on, .gt-stat-split span.on b { color: var(--wds-primary); font-weight: 700; }
+        .gt-tile-sub { display: block; margin-top: 2px; font-size: 0.66rem; color: var(--wds-gray-500); white-space: nowrap; }

@@ -342,35 +342,35 @@
         }
 
         // 같은 날에 여러 번 올라가도 1회로 카운트 — 예약 + 일정표 distinct 날짜 합집합
-        function countParticipationDates(profileId, reservations, schedules) {
-            if (!profileId) return 0;
+        // 참여 기록(2026-12-23 분리): 예약(참여 멤버로 들어간 날)과 일정표(팀 배정 + 직접 신청한 날)를 따로 센다 — 둘 다 「날짜 수」.
+        // total 은 두 날짜의 합집합(같은 날 예약도 있고 일정표도 있으면 한 번). 지난 날짜(오늘 포함)만, 일정표 신청은 넘겨받은 schedules 의 날짜 범위 안만.
+        function participationBreakdown(profileId, reservations, schedules) {
+            const out = { res: 0, sched: 0, total: 0 };
+            if (!profileId) return out;
             const today = new Date().toLocaleDateString('en-CA');
-            const dates = new Set();
+            const resDates = new Set(), schedDates = new Set();
             (reservations || []).forEach(r => {
-                if (Array.isArray(r.participant_ids) && r.participant_ids.includes(profileId) && r.res_date && r.res_date <= today) {
-                    dates.add(r.res_date);
-                }
+                if (Array.isArray(r.participant_ids) && r.participant_ids.includes(profileId) && r.res_date && r.res_date <= today) resDates.add(r.res_date);
             });
             (schedules || []).forEach(s => {
-                if (Array.isArray(s.members) && s.members.some(m => m.memberId === profileId) && s.date && s.date <= today) {
-                    dates.add(s.date);
-                }
+                if (Array.isArray(s.members) && s.members.some(m => m.memberId === profileId) && s.date && s.date <= today) schedDates.add(s.date);
             });
-            // 일정표 직접 신청 출석 (schedule_attendees) 합산
-            // 전역 상태에서 읽되, (1) 과거 날짜만(<= today) (2) 호출자가 넘긴 schedules의
-            // 날짜 범위 내(월/년 필터 반영)로 제한 — 미래 신청/타월 집계 inflation 방지
             const scopeDates = new Set((schedules || []).map(s => s.date).filter(Boolean));
             const inScope = (d) => d && d <= today && scopeDates.has(d);
             Object.entries(state.scheduleAttendees || {}).forEach(([d, ids]) => {
-                if (inScope(d) && Array.isArray(ids) && ids.includes(profileId)) dates.add(d);
+                if (inScope(d) && Array.isArray(ids) && ids.includes(profileId)) schedDates.add(d);
             });
             Object.entries(state.scheduleGroupAttendees || {}).forEach(([d, groups]) => {
-                if (inScope(d) && groups && Object.values(groups).some(ids => Array.isArray(ids) && ids.includes(profileId))) dates.add(d);
+                if (inScope(d) && groups && Object.values(groups).some(ids => Array.isArray(ids) && ids.includes(profileId))) schedDates.add(d);
             });
             Object.entries(state.scheduleSlotAttendees || {}).forEach(([d, slots]) => {
-                if (inScope(d) && slots && Object.values(slots).some(ids => Array.isArray(ids) && ids.includes(profileId))) dates.add(d);
+                if (inScope(d) && slots && Object.values(slots).some(ids => Array.isArray(ids) && ids.includes(profileId))) schedDates.add(d);
             });
-            return dates.size;
+            out.res = resDates.size; out.sched = schedDates.size; out.total = new Set([...resDates, ...schedDates]).size;
+            return out;
+        }
+        function countParticipationDates(profileId, reservations, schedules) {
+            return participationBreakdown(profileId, reservations, schedules).total;
         }
 
         function getMyVote(pollId) {

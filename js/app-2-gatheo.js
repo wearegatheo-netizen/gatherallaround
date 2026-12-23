@@ -644,6 +644,11 @@
             `;
         }
 
+        function setStatsBasis(b) {
+            state.statsBasis = b;
+            state.paging['statsRanking'] = 0;
+            renderMemberPanel();
+        }
         function setStatsFilter(f) {
             state.statsFilter = f;
             state.paging['statsRanking'] = 0;
@@ -679,9 +684,12 @@
             const attendeeDates = [...new Set(baseSchedules.map(s => s.date).filter(d => d && d <= todayStr))];
             await fetchScheduleAttendees(attendeeDates);
 
+            // 기준(2026-12-23): 합계 | 예약 | 일정표 — 고른 기준으로 순위·막대를 그리고, 줄마다 두 수를 따로 적는다
+            const basis = ['total', 'res', 'sched'].includes(state.statsBasis) ? state.statsBasis : 'total';
+            const basisLabels = { total: '합계', res: '예약', sched: '일정표' };
             const rowsRaw = approved.map(m => {
-                const count = countParticipationDates(m.id, baseRes, baseSchedules);
-                return { m, count };
+                const bd = participationBreakdown(m.id, baseRes, baseSchedules);
+                return { m, bd, count: bd[basis] };
             }).sort((a, b) => b.count - a.count);
             // 동점 처리: 같은 count면 같은 등수
             let lastCount = -1, lastRank = 0;
@@ -694,7 +702,7 @@
             const myMember = state.user ? approved.find(m => m.kakao_id === state.user.kakaoId || (state.user.profileId && m.id === state.user.profileId) || (!!state.user.email && m.email === state.user.email)) : null;
             const myId = myMember ? myMember.id : null;
 
-            const renderRow = ({ m, count, rank }) => {
+            const renderRow = ({ m, bd, count, rank }) => {
                 const isSelf = myId && m.id === myId;
                 const barPct = Math.round((count / maxCount) * 100);
                 const isZero = count === 0;
@@ -706,8 +714,9 @@
                     <div style="flex:1;min-width:0">
                         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:3px">
                             <span style="font-size:0.88rem;font-weight:${isSelf?'800':'600'};color:${nameColor}">${memberDisplayName(m)}</span>
-                            <span style="font-size:0.75rem;color:var(--wds-gray-500)">참여횟수 <strong style="color:${isSelf?'var(--wds-primary)':'var(--wds-primary)'}">${count}회</strong></span>
+                            <span style="font-size:0.75rem;color:var(--wds-gray-500);white-space:nowrap">${basisLabels[basis]} <strong style="color:var(--wds-primary)">${count}회</strong></span>
                         </div>
+                        <div class="gt-stat-split"><span class="${basis === 'res' ? 'on' : ''}">예약 <b>${bd.res}</b></span><span class="${basis === 'sched' ? 'on' : ''}">일정표 <b>${bd.sched}</b></span></div>
                         <div style="background:var(--wds-gray-100);height:5px;border-radius:3px;overflow:hidden">
                             <div style="width:${barPct}%;height:100%;background:linear-gradient(90deg,var(--wds-primary) 0%,#7B9EFF 100%);border-radius:3px"></div>
                         </div>
@@ -724,6 +733,7 @@
                 <div style="display:flex;gap:6px;margin-bottom:12px">
                     ${['all','month','year'].map(f => `<button type="button" class="gaa-btn gaa-btn-xs ${state.statsFilter===f?'gaa-btn-primary':'gaa-btn-secondary'}" style="flex:1" onclick="setStatsFilter('${f}')">${filterLabels[f]}</button>`).join('')}
                 </div>
+                <div class="gt-stat-basis"><span>순위 기준</span><div class="gt-sched-seg" id="statsBasisSeg" style="margin-bottom:0">${['total','res','sched'].map(b => `<button type="button" class="${basis === b ? 'on' : ''}" onclick="setStatsBasis('${b}')">${basisLabels[b]}</button>`).join('')}</div></div>
                 <div style="display:flex;justify-content:space-around;align-items:center;margin-bottom:14px;padding:12px;background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);border-radius:var(--wds-radius-m);color:#fff">
                     <div style="text-align:center">
                         <div style="font-size:0.7rem;opacity:0.85">예약 (${filterLabels[state.statsFilter]})</div>

@@ -1951,7 +1951,8 @@
             });
             const myProfileId = profile ? profile.id : null;
             const baseResForCount = (state.reservations || []).filter(r => r.status === 'approved' || r.status === 'pending');
-            const participationCount = countParticipationDates(myProfileId, baseResForCount, state.schedules || []);
+            const participationBd = participationBreakdown(myProfileId, baseResForCount, state.schedules || []);
+            const participationCount = participationBd.total;
             const myTeams = profile
                 ? state.teams.filter(t => (t.members || []).some(s => s.memberId === profile.id))
                 : [];
@@ -2092,7 +2093,7 @@
                     <div class="gt-tile"><b>${myRes.length}</b><span>전체 예약</span></div>
                     <div class="gt-tile"><b>${approvedCount}</b><span>승인됨</span></div>
                     <div class="gt-tile"><b>${pendingCount}</b><span>대기 중</span></div>
-                    <div class="gt-tile" title="실제 참여한 날짜 수 (오늘 이전, 같은 날 중복 1회)"><b>${participationCount}</b><span>참여 횟수</span></div>
+                    <div class="gt-tile" title="실제 참여한 날짜 수 (오늘 이전, 같은 날 중복 1회) — 예약 ${participationBd.res} · 일정표 ${participationBd.sched}"><b>${participationCount}</b><span>참여 횟수</span><small class="gt-tile-sub">예약 ${participationBd.res} · 일정 ${participationBd.sched}</small></div>
                 </div>
                 <div class="gt-list">
                     <button type="button" onclick="gtMypageSub('res')"><span class="ic">📌</span>내 예약<span class="r">${upcomingCnt ? `예정 ${upcomingCnt}건` : '예정 없음'}</span></button>
