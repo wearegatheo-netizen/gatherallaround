@@ -5,11 +5,30 @@
             let saved = null;
             try { saved = localStorage.getItem('gaa_theme'); } catch (e) {}
             if (!saved) saved = 'light'; // 기본 라이트 모드 (직접 바꾼 사용자는 저장된 선택 유지)
-            applyTheme(saved);
+            if (typeof applyTheme === 'function') applyTheme(saved);
+        }
+
+        // 앞 번호 파일 하나가 내려받기에 실패하면(순간 통신 끊김 등) 그 파일의 함수가 없어 「initApp is not defined」·「applyTheme is not defined」 로
+        // 화면이 멈췄다(2026-12 오류 기록). 파일마다 대표 함수 하나를 확인해 빠졌으면 **한 번만** 자동 새로고침, 그래도 안 되면 안내 띠를 띄운다.
+        const _gaaMissingAssets = [['app-1', typeof gaaTrack], ['app-2', typeof initApp], ['app-3', typeof removeMemberNow], ['app-4', typeof renderPerfStep1],
+            ['app-5', typeof renderCommunityList], ['app-6', typeof bandGuideHTML], ['app-7', typeof applyTheme]].filter(x => x[1] !== 'function').map(x => x[0]);
+        let _gaaAssetReloading = false;
+        if (_gaaMissingAssets.length) { try { if (!sessionStorage.getItem('gaa_asset_retry')) { sessionStorage.setItem('gaa_asset_retry', '1'); _gaaAssetReloading = true; location.reload(); } } catch (e) {} }
+        else { try { sessionStorage.removeItem('gaa_asset_retry'); } catch (e) {} }
+        function _gaaAssetFailBar() {
+            const bar = document.createElement('div');
+            bar.id = 'gaaAssetFail';
+            bar.setAttribute('role', 'alert');
+            bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483000;padding:14px 16px;background:#fff;color:#111;border-bottom:1px solid #ddd;font-size:0.92rem;line-height:1.5;text-align:center';
+            bar.innerHTML = '화면을 다 불러오지 못했어요. 통신 상태를 확인하고 다시 열어 주세요.<br><button type="button" onclick="try{sessionStorage.removeItem(\'gaa_asset_retry\')}catch(e){}location.reload()" style="margin-top:8px;min-height:36px;padding:0 16px;border:0;border-radius:8px;background:#2f6bff;color:#fff;font:inherit;font-weight:700">새로고침</button>';
+            document.body.appendChild(bar);
         }
 
         initTheme();
-        document.addEventListener('DOMContentLoaded', () => { initTheme(); initApp(); initPullToRefresh(); });
+        document.addEventListener('DOMContentLoaded', () => {
+            if (_gaaMissingAssets.length) { if (!_gaaAssetReloading) _gaaAssetFailBar(); return; }
+            initTheme(); initApp(); initPullToRefresh();
+        });
 
         // Pull-to-refresh (PWA standalone 모드에서도 동작)
         function initPullToRefresh() {

@@ -457,6 +457,9 @@
   **일정 종류 색**: 묶음 이름에 「정기」→ `.gt-day.t-reg`(파랑) / 「자유」→ `.t-free`(보라) / 그 밖 `.t-etc`(회색) — CSS 변수 `--day-c/--day-bg` 로 타일 월 띠·종류 알약 `.gt-day-type`·D-day 가 같은 색, 머리 첫 줄은 종류 알약(+ 「+ 뒤풀이」 `.gt-day-rest`), 둘째 줄 요일·D-day. 새 종류 색은 `typeOf` 와 CSS 두 곳.
   **월 띠(같은 날 「월 표시를 탑바로」)**: 달이 바뀌는 자리에 `.gt-month`(「11월 2026」, 페이지 배경색(`--wds-gray-50`) 띠 + 아래 구분선 + **큰 월 글자 1.55rem**(검정·남색·회색 띠를 거쳐 「색은 처음 것, 글씨만 키워서」 로 확정), `position:sticky; top:54px` = 앱 바 높이) — 스크롤해도 그 달 이름이 앱 바 아래에 남는다. 그래서 타일은 **요일(띠)·일(숫자)**, 둘째 줄은 D-day(+접혔을 때 상태 `.gt-day-sub`). sticky 가 되도록 `#memberPanelView` 는 `overflow: clip`(hidden 이면 스크롤 상자가 돼 안 붙는다 — 되돌리지 말 것).
   **가장 가까운 날짜·오늘·신청 받는 중(기간 미설정 포함)만 펼치고** 신청 전·마감·지난 날짜는 한 줄로 접는다 — 머리를 누르면 `gtDayToggle(date)`(상태는 `state.schedOpen[date]`, 다시 그려도 유지; `openScheduleForDate` 는 그 날짜를 펼침). 바닥 「전체 참여 N명 · 멤버 a · 외부 g … 명단 보기 ›」는 글자 한 줄 `.gt-day-total`(button, 명단 `.gt-day-names`), 위 전환은 작은 알약 `.gt-sched-seg`(`.on`).
+- **스크립트 파일 누락 자동 복구(2026-12-23, 오류 기록 「initApp is not defined」·「applyTheme is not defined」 각 2회·PC·비로그인)**: 본 스크립트 8개 중 하나가 내려받기에 실패하면(순간 통신 끊김 — 원인은 추정) 마지막 파일이 그 파일의 함수를 불러 화면이 멈췄다.
+  `js/app-8-shows.js` 머리의 `_gaaMissingAssets` — 파일 1~7 마다 대표 함수 하나(`gaaTrack`·`initApp`·`removeMemberNow`·`renderPerfStep1`·`renderCommunityList`·`bandGuideHTML`·`applyTheme`)를 `typeof` 로 확인해 빠졌으면 **한 번만** `location.reload()`(`sessionStorage.gaa_asset_retry`, 정상 로딩 때 지움), 다시 실패하면 맨 위 안내 띠 `#gaaAssetFail`([새로고침]). 빠진 상태에선 `initApp()` 을 부르지 않는다.
+  **대표 함수 이름을 바꾸거나 다른 파일로 옮기면 이 목록도 같이**(`tests/assets-unit.mjs` 가 그 번호 파일에 함수가 있는지 검사). 재현 scratchpad `assetfail.js`(app-2 요청을 한 번/계속 끊음).
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.
