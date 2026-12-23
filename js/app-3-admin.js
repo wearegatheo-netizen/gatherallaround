@@ -749,7 +749,8 @@
                 </table>`;
             const roleCards = _roleCardsHTML(ROLE_MATRIX);
             roleSection.innerHTML = `
-                <div class="admin-section-title">🔐 권한 안내</div>
+                <details class="role-guide" id="roleGuide"${state.roleGuideOpen ? ' open' : ''} ontoggle="state.roleGuideOpen = this.open">
+                <summary class="admin-section-title"><span>🔐 권한 안내</span><small>역할별 권한 · 푸시 알림</small><i aria-hidden="true">›</i></summary>
                 <div class="role-cards">${roleCards}</div>
                 <div class="role-table-wrap" style="overflow-x:auto">
                 ${_roleTableHTML(ROLE_MATRIX, '기능 / 권한')}
@@ -775,6 +776,7 @@
                     <div>⚪ <strong>일반</strong> — 본인 예약 신청만 가능 (일부 기능 제한)</div>
                     <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--wds-gray-300)">✋ <strong>역할 변경</strong>은 운영 총괄만 가능하며, 아래 멤버 목록에서 직접 지정합니다.</div>
                 </div>
+                </details>
             `;
             container.appendChild(roleSection);
 

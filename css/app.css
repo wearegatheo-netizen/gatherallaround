@@ -2483,3 +2483,10 @@
         .gt-day-sub { font-size: 0.8rem; font-weight: 600; color: var(--wds-gray-500); }
         .gt-day:not(.collapsed) .gt-day-sub { display: none; }
         .gt-day.collapsed .gt-day-sum { display: none; }
+        /* 관리자 「권한 안내」는 기본 접힘(2026-12-23) — 제목 줄을 누르면 펼친다(펼친 상태는 state.roleGuideOpen 으로 탭을 오가도 유지) */
+        .role-guide > summary { list-style: none; display: flex; align-items: center; gap: 8px; margin-bottom: 0; min-height: 32px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .role-guide > summary::-webkit-details-marker { display: none; }
+        .role-guide > summary small { font-size: 0.76rem; font-weight: 600; color: var(--wds-gray-500); }
+        .role-guide > summary i { margin-left: auto; font-style: normal; font-size: 1.1rem; line-height: 1; color: var(--wds-gray-400); transform: rotate(90deg); transition: transform 0.15s; }
+        .role-guide[open] > summary { margin-bottom: 12px; }
+        .role-guide[open] > summary i { transform: rotate(-90deg); }
