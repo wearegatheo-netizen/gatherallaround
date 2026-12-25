@@ -150,8 +150,8 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
     closed: !document.getElementById('wpPosterModal') }));
   chk('작품 선택 → posterUrl = 미리보기 URL, 상태 문구·미리보기 표시, 모달 닫힘', s.url.endsWith('/wappen/previews/u1/w1.jpg') && s.st.includes('겨울 공연 포스터') && s.prev === s.url && s.closed, JSON.stringify(s));
   await p.fill('#evTitle', '한여름 밤의 락');
-  await p.fill('#evStartsAt', '2026-12-24T19:30');
-  await p.fill('#evSalesOpen', '2026-12-20T12:00');
+  await p.fill('#evStartsAt', '2099-12-24T19:30');
+  await p.fill('#evSalesOpen', '2099-12-20T12:00');
   await p.fill('#evCapacity', '50');
   await p.check('input[name="evPriceType"][value="paid"]');
   await p.fill('#evPrice', '15000');
@@ -205,7 +205,7 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
     window.__apiQueue.push({ ok: true, event: { id: '11111111-1111-4111-8111-111111111111' } });  // create_event
     window.__apiQueue.push({ ok: true, is_admin: false, events: [
       { id: '11111111-1111-4111-8111-111111111111', title: '한여름 밤의 락', venue: '홍대 클럽 FF',
-        starts_at: new Date('2026-12-24T19:30').toISOString(), capacity: 50, price: 15000, bank_info: '토스뱅크 1002-1111-2222 김호스트', max_per_booking: 4,
+        starts_at: new Date('2099-12-24T19:30').toISOString(), capacity: 50, price: 15000, bank_info: '토스뱅크 1002-1111-2222 김호스트', max_per_booking: 4,
         status: 'published', stats: { taken: 5, pending: 3, confirmed: 2, checked_in: 0 } },
     ] }); // my_events (재렌더)
   });
@@ -218,7 +218,7 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
   });
   const e3 = s.call && s.call.event;
   chk('공연 등록 payload(제목·ISO일시·정원·콤마 가격 파싱)', e3 && e3.title === '한여름 밤의 락'
-    && e3.starts_at === new Date('2026-12-24T19:30').toISOString() && e3.capacity === 50 && e3.price === 15000,
+    && e3.starts_at === new Date('2099-12-24T19:30').toISOString() && e3.capacity === 50 && e3.price === 15000,
     JSON.stringify(e3).slice(0, 120));
   chk('payload: 팀 host_id 포함', s.call && s.call.host_id === 'h1');
   chk('payload: 포스터 꾸미기 작품 URL 이 poster_url 로', e3 && e3.poster_url === 'https://sb.test/storage/v1/object/public/wappen/previews/u1/w1.jpg', e3 && e3.poster_url);
@@ -230,7 +230,7 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
   chk('payload: 질문 배열(2개, 첫 번째 필수)', e3 && Array.isArray(e3.booking_questions) && e3.booking_questions.length === 2
     && e3.booking_questions[0].q === '어떤 팀을 보러 오시나요?' && e3.booking_questions[0].required === true
     && e3.booking_questions[1].required === false, JSON.stringify(e3 && e3.booking_questions));
-  chk('payload: 예매 오픈 일시(ISO)', e3 && e3.sales_open_at === new Date('2026-12-20T12:00').toISOString(), e3 && e3.sales_open_at);
+  chk('payload: 예매 오픈 일시(ISO)', e3 && e3.sales_open_at === new Date('2099-12-20T12:00').toISOString(), e3 && e3.sales_open_at);
   chk('대시보드: 공연 카드 + 집계 + 포스터 썸네일(폴백)', s.dash.includes('한여름 밤의 락') && s.dash.includes('예매 5/50석') && s.dash.includes('입금대기 3') && s.poster);
 
   // ── 3b. 카드 버튼 순서·이름 + 공연 삭제
@@ -240,7 +240,7 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
     window.__apiQueue.push({ ok: true });                                                    // delete_event (confirm 자동 수락)
     window.__apiQueue.push({ ok: true, is_admin: false, events: [
       { id: '11111111-1111-4111-8111-111111111111', title: '한여름 밤의 락', venue: '홍대 클럽 FF',
-        starts_at: new Date('2026-12-24T19:30').toISOString(), capacity: 50, price: 15000, bank_info: '토스뱅크 1002-1111-2222 김호스트', max_per_booking: 4,
+        starts_at: new Date('2099-12-24T19:30').toISOString(), capacity: 50, price: 15000, bank_info: '토스뱅크 1002-1111-2222 김호스트', max_per_booking: 4,
         status: 'published', stats: { taken: 5, pending: 3, confirmed: 2, checked_in: 0 } },
     ] }); // my_events 재렌더 (다음 테스트가 이 공연을 계속 사용)
   });

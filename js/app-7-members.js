@@ -248,7 +248,10 @@
             if (data.member_type === 'band') {
                 if (data.status === 'approved') {
                     state.bandProfile = data;
-                    if (!target || target === 'band') loginBandUI(data); else _finishBoot();
+                    if (!target || target === 'band') loginBandUI(data);
+                    else if (opts.bandQuiet) return 'band-bg'; // 부팅 복원: 합주팀 상태만 복구 — 이어서 게더링(카카오) 복원을 본다(initSession)
+                    else _finishBoot();
+                    return 'band';
                 } else if (data.status === 'rejected') {
                     showToast('가입이 거절되었습니다. 관리자에게 문의해주세요.');
                     await supabaseClient.auth.signOut();

@@ -469,6 +469,9 @@
   **참여횟수: 예약 ↔ 일정표 분리(같은 날 후속)**: `participationBreakdown(profileId, reservations, schedules)` → `{res, sched, total}`(전부 날짜 수 — res = 예약 참여 멤버로 들어간 날, sched = 일정표 팀 배정 + 직접 신청한 날, total = 합집합; `countParticipationDates` 는 total 그대로). 참여횟수 탭에 **순위 기준** 알약 `#statsBasisSeg` [합계|예약|일정표](`state.statsBasis`, `setStatsBasis`) — 고른 기준으로 순위·막대·0회 접기, 줄마다 「예약 n · 일정표 m」(`.gt-stat-split`). 마이 타일 「참여 횟수」 아래 `.gt-tile-sub` 「예약 n · 일정 m」.
   **참여횟수에서 운영 총괄 제외(같은 날)**: `role === '운영 총괄'` 인 멤버(최경수(관리자))는 참여횟수 탭 순위·0회 목록·「참여 멤버」 수에서 뺀다(`renderParticipationStatsTab` 의 `approved` 필터 — 멤버 목록·예약 참여 멤버 선택·마이 타일에는 그대로).
   테스트 `tests/gatheo-api-unit.mjs`(240)·`tests/ui-gatheo-account.js`(비밀번호 접힘을 펼친 뒤 검사). 화면 테스트는 `xargs -P 6` 으로 나눠 동시에 돌리면 1분쯤.
+- **합주팀 로그인이 남은 브라우저의 게더링 카카오 로그인(2026-12-25, 「카카오 로그인하면 합주팀으로 로그인됨」)**: `initSession` 이 Supabase 세션(합주팀)을 찾으면 거기서 끝나 **카카오 캐시(`gaa_kakao_uid`) 복원을 건너뛰었다** — 새로고침할 때마다 게더링은 로그인 폼, 합주팀만 로그인된 상태(재현 scratchpad `dual/repro.js`).
+  지금: `checkEmailUserApproval(user, {target, bandQuiet:true})` 가 합주팀이면 `'band-bg'`(상태만 복구) / `'band'`(합주팀 화면 진입)를 돌려주고, `initSession` 은 `'band-bg'` 면 카카오 복원으로 이어 가며 `'band'` 면 `_restoreKakaoQuiet()` 로 게더링 상태만 조용히 복구. 카카오 멤버의 로그아웃(`handleLogout`)은 합주팀 세션이 같이 있으면 `gaa_portal_required` 를 남기지 않는다(그 표식이 다음 부팅에서 합주팀 로그인까지 지웠다).
+  같은 날: 예약 고정 띠 `#gtResSticky` 가 **BGM 바에 가려 [예약하기]가 안 보이던 버그** — bottom 을 하단 탭 높이가 아니라 「하단 탭·`#bgm-player` 중 더 위쪽 가장자리」로(`gtResStickyUpdate`). 아래에 고정하는 새 요소는 BGM 바(탭 위 56px)를 같이 피할 것.
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.

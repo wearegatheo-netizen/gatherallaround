@@ -135,6 +135,16 @@
             initSession();
         }
 
+        // 합주팀 화면으로 부팅했을 때 — 같은 브라우저의 게더링 카카오 로그인도 상태만 복구(화면은 건드리지 않음)
+        async function _restoreKakaoQuiet() {
+            try {
+                const id = localStorage.getItem('gaa_kakao_uid');
+                if (!id || !supabaseClient || state.user) return;
+                if (!(await _gwBootSessionOk(id))) return;
+                const { data } = await supabaseClient.from('profiles').select('*').eq('kakao_id', id).maybeSingle();
+                if (data && data.status === 'approved' && !state.user) state.user = { nickname: data.name, kakaoId: id, role: data.role || '일반', avatarUrl: data.avatar_url || null };
+            } catch (e) { console.warn('카카오 상태 복구 실패:', e); }
+        }
         async function initSession() {
             // 비밀번호 재설정 링크(2026-11-23) — 저장된 세션으로 자동 진입하지 않고 새 비밀번호 화면부터. 만료된 링크면 비밀번호 찾기 화면으로.
             if (window.__pwReset) {
@@ -188,8 +198,12 @@
                 const { data: { session } } = await supabaseClient.auth.getSession();
                 if (session && session.user) {
                     if (recoveryMode) { showResetPwScreen(); hideBootOverlay(); return; } // 비밀번호 재설정 플로우 — 자동 로그인 건너뜀
-                    await checkEmailUserApproval(session.user, { target });
-                    return;
+                    // ⚠ 2026-12-25: 이 브라우저에 합주팀 로그인이 남아 있으면 여기서 끝나 게더링 카카오 로그인이 복원되지 않았다
+                    //   (새로고침할 때마다 게더링은 로그인 폼, 합주팀만 로그인된 상태 — 「카카오로 로그인했는데 합주팀으로 로그인됨」).
+                    //   합주팀 계정이면 상태만 복구하고 아래 카카오 복원으로 이어 간다. 합주팀 화면으로 들어온 부팅은 카카오 상태만 조용히 복구.
+                    const r = await checkEmailUserApproval(session.user, { target, bandQuiet: true });
+                    if (r === 'band') { _restoreKakaoQuiet(); return; }
+                    if (r !== 'band-bg') return;
                 }
             } catch (e) { console.warn('Supabase 세션 체크 실패:', e); }
             // 카카오 세션 캐시로 복구 (token이 메모리에 없어도 재인증)
@@ -301,8 +315,15 @@
             if (!on) { if (bar) bar.remove(); form.style.paddingBottom = ''; return; }
             if (!bar) { bar = document.createElement('div'); bar.id = 'gtResSticky'; bar.className = 'gt-res-sticky'; form.appendChild(bar); }
             if (orig) orig.style.display = 'none';
-            const nav = document.getElementById('gatheoTab-home')?.parentElement;
-            bar.style.bottom = ((nav && nav.offsetHeight) || 0) + 'px';
+            // 하단 탭 + 그 위에 얹힌 BGM 바까지 피해서 올린다(2026-12-25 — BGM 바가 띠를 덮어 [예약하기]가 안 보이던 버그)
+            let lift = 0;
+            ['gatheo-bottom-nav', 'bgm-player'].forEach(id => {
+                const el = document.getElementById(id); if (!el) return;
+                const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') return;
+                const r = el.getBoundingClientRect(); if (!r.height) return;
+                lift = Math.max(lift, window.innerHeight - r.top);
+            });
+            bar.style.bottom = Math.max(0, Math.round(lift)) + 'px';
             form.style.paddingBottom = '84px';
             const d = state.selectedDate, si = TIMES.indexOf(state.startTime), ei = state.endTime ? TIMES.indexOf(state.endTime) : si;
             const hours = ei - si + 1, endLabel = TIMES[ei + 1] || '23:00';

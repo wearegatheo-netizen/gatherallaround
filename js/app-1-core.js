@@ -414,7 +414,10 @@
         }
 
         async function handleLogout() {
-            try { localStorage.setItem('gaa_portal_required', '1'); } catch(e) {}
+            // 카카오 멤버가 같은 브라우저에 합주팀 로그인도 갖고 있으면 표식을 남기지 않는다 — 표식은 다음 부팅에서 Supabase 세션(=합주팀)까지 지운다(2026-12-25).
+            //   카카오 쪽은 gaa_kakao_uid·토큰을 지우는 것으로 충분하다.
+            const keepBand = !!(state.bandProfile && state.user && state.user.authType !== 'email');
+            if (!keepBand) try { localStorage.setItem('gaa_portal_required', '1'); } catch(e) {}
             try { localStorage.removeItem('gaa_kakao_uid'); } catch(e) {}
             _gwSessionClear();
             // 즉시 UI 전환 (서버 응답 기다리지 않음)
