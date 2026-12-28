@@ -45,7 +45,7 @@ const PERF_INSERT_COLS = ['name', 'phone', 'purpose', 'how_found', 'date', 'star
 export const BACKUP_TABLES = ['profiles', 'reservations', 'time_blocks', 'performance_bookings', 'comments', 'notices', 'documents', 'teams',
     'schedules', 'schedule_attendees', 'schedule_guests', 'polls', 'poll_votes', 'app_settings',
     'community_meetings', 'community_applications', 'community_visits',
-    'band_members', 'band_comments', 'band_notices', 'band_payments', 'band_rent_reminders', 'band_slot_defs', 'band_slot_claims', 'band_skips', 'band_pins', 'band_sms_log',
+    'band_members', 'band_comments', 'band_notices', 'band_payments', 'band_rent_reminders', 'band_slot_defs', 'band_slot_claims', 'band_skips', 'band_tickets', 'band_pins', 'band_sms_log',
     'events', 'event_hosts', 'event_host_profiles', 'event_host_members', 'event_host_invites', 'event_co_teams', 'event_co_invites', 'event_tickets', 'event_ticket_seats', 'event_ticket_transfers',
     'wappen_users', 'wappen_projects', 'wappen_works', 'wappen_items', 'wappen_reactions', 'wappen_item_requests', 'wappen_reports'];
 const BACKUP_PAGE = 1000;
@@ -426,7 +426,7 @@ export const POLICY = {
         const rows = spec.values != null ? rowsOf(spec.values) : [];
         if (spec.op === 'insert' && rows.length === 1) {
             const v = rows[0], reason = String(v.reason || '');
-            if (a.bandOk && reason.startsWith('[고정팀 대체]') && !v.is_recurring) return {};
+            if (a.bandOk && (reason.startsWith('[고정팀 대체]') || reason.startsWith('[고정팀 예약]')) && !v.is_recurring) return {}; // 대체 합주·예약권 사용(1회 차단)
             if (reason.startsWith('[커뮤니티] ') && v.start_date && v.start_date === v.end_date && subset(Object.keys(v), ['day_of_week', 'start_time', 'end_time', 'reason', 'start_date', 'end_date'])) {
                 // 방금 만든(공개 상태) 모임의 시간만 — 제목·날짜가 맞는 모임이 있어야 한다
                 const r = await sbFetch(env, `community_meetings?select=id&meeting_date=eq.${enc(v.start_date)}&title=eq.${enc(reason.slice('[커뮤니티] '.length))}&limit=1`);

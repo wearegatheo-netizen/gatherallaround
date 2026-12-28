@@ -52,6 +52,7 @@ const TABLES = {
   ],
   band_payments: [], band_rent_reminders: [], band_notices: [], band_members: [], band_comments: [],
   band_pins: [{ profile_id: VANDOR, pin: '0921' }],
+  band_tickets: [],
 };
 const FAKE_SB = `
 (function () {
@@ -311,6 +312,12 @@ const FAKE_SB = `
   const blkUpd = (await calls('time_blocks', 'update')).pop();
   chk('부여: band_skips insert(11/27 · admin · 사유) + 반복 차단 skip_dates 에 11/27 추가', !!gIns && gIns.payload.skip_date === '2026-11-27' && gIns.payload.granted_by === 'admin' && gIns.payload.reason === '공연 대관 협의' && gIns.payload.claim_id === 'cl-vandor' && !!blkUpd && JSON.stringify(blkUpd.payload.skip_dates) === '["2026-11-20","2026-11-27"]', JSON.stringify([gIns && gIns.payload, blkUpd && blkUpd.payload]));
   chk('부여 후 카드: 건너뛰기권 2장', (await p.evaluate(() => document.getElementById('bandAdminView').innerHTML)).includes('건너뛰기권 2장'));
+  // ── 예약권(2026-12-28): 운영자 부여
+  await p.evaluate((id) => { document.getElementById(`bt-hours-${id}`).value = '2'; document.getElementById(`bt-count-${id}`).value = '2'; document.getElementById(`bt-exp-${id}`).value = '2026-11-30'; document.getElementById(`bt-reason-${id}`).value = '공연 준비'; return bandGrantTicket(id, document.querySelector(`#bs-tk-${id} .gaa-btn-primary`)); }, VANDOR);
+  await p.waitForTimeout(700);
+  const tkIns = await lastCall('band_tickets', 'insert');
+  chk('예약권 부여: band_tickets insert 2장(2시간 · 11/30까지 · 사유) + 카드에 「예약권 2장 · 미사용 2」', Array.isArray(tkIns.payload) && tkIns.payload.length === 2 && tkIns.payload[0].hours === 2 && tkIns.payload[0].expires_on === '2026-11-30' && tkIns.payload[0].reason === '공연 준비' && tkIns.payload[0].profile_id === VANDOR
+    && (await p.evaluate(() => document.getElementById('bandAdminView').textContent)).includes('예약권 2장 · 미사용 2'), JSON.stringify(tkIns.payload).slice(0, 160));
   await p.screenshot({ path: path.join(SHOT_DIR, 'band-slots-admin-teams.png'), fullPage: true });
   // 1주 연장이 확정되면 회차가 밀린다: 11/20 extend → 7차 12/6 시작 · 입금일 11/22
   await p.evaluate(() => { window.__T.band_skips[0].resolution = 'extend'; return renderBandAdminTab(); });
@@ -401,6 +408,24 @@ const FAKE_SB = `
   const teamPush = await p.evaluate(() => (window.__fetchCalls || []).filter(c => c.url === '/notify-admins').map(c => JSON.parse(c.body)).find(b => b.title.includes('대체 합주 요청')));
   chk('요청 저장: band_skips(team · 팀 요청 · substitute 12/5 14~19시) + 1회 차단 [고정팀 대체] 벤더 12/5 14:00~18:00 + 반복 차단 skip_dates 에 12/4 + 운영자 푸시 + 확인창', dialogs.length === nTeam + 1 && !!teamSkip && teamSkip.reason === '팀 요청' && teamSkip.resolution === 'substitute' && teamSkip.substitute_date === '2026-12-05' && teamSkip.substitute_end === '19:00' && teamSkip.skip_date === '2026-12-04' && !!teamBlk && teamBlk.reason === '[고정팀 대체] 벤더' && teamBlk.end_time === '18:00' && teamSkipDates.includes('2026-12-04') && !!teamPush && teamPush.body.includes('12/4(금)') && teamPush.body.includes('12/5(토)'), JSON.stringify([teamSkip, teamBlk, teamSkipDates, teamPush]));
   chk('사용 뒤: 「사용함」 칩 + 12/4 대신 12/5 안내, 버튼 없음 · 다시 요청하면 토스트만(저장 없음)', await p.evaluate(async () => { const r = document.getElementById('bandTeamSubRow'); const n = window.__sbCalls.filter(c => c.op !== 'select').length; await bandTeamSubSheet(); return !!r && r.textContent.includes('사용함') && r.textContent.includes('12/4(금) 대신 12/5(토)') && !r.querySelector('button') && window.__sbCalls.filter(c => c.op !== 'select').length === n && !document.getElementById('gtSheet'); }));
+  // ── 예약권(2026-12-28): 팀이 시간 골라 사용
+  chk('팀 화면: 🎟️ 예약권 2장 + [시간 고르기] 2개', await p.evaluate(() => { const b = document.getElementById('bandTicketBox'); return !!b && b.textContent.includes('예약권 2장') && b.querySelectorAll('button[onclick^="bandTicketSheet"]').length === 2 && b.textContent.includes('11/30까지'); }));
+  const tkId = await p.evaluate(() => window.__T.band_tickets[0].id);
+  await p.evaluate((id) => bandTicketSheet(id), tkId); await p.waitForTimeout(700);
+  const tkSheet = await p.evaluate(() => ({ title: document.querySelector('#gtSheet .cm-sheet-head')?.textContent.trim(), days: [...document.querySelectorAll('#gtSheet .band-sub-day .d')].map(e => e.textContent), fri20: [...document.querySelectorAll('#gtSheet .band-sub-day')].find(e => e.textContent.startsWith('11/20'))?.querySelectorAll('button').length || 0, n: document.querySelectorAll('#gtSheet .band-sub-day button').length }));
+  chk('예약권 시트: 오늘~유효기한(11/30) 안의 빈 2시간만 · 기한 뒤 날짜 없음', (tkSheet.title || '').includes('예약권 2시간') && tkSheet.n > 0 && tkSheet.days.length > 0 && !tkSheet.days.some(d => d.startsWith('12/')), JSON.stringify(tkSheet).slice(0, 200));
+  await p.screenshot({ path: path.join(SHOT_DIR, 'band-ticket-sheet.png') });
+  const nTk = dialogs.length;
+  await p.evaluate((id) => bandTicketPick(id, '2026-11-10', '14:00'), tkId); await p.waitForTimeout(900);
+  const tkRow = await p.evaluate((id) => window.__T.band_tickets.find(k => k.id === id), tkId);
+  const tkBlk = (await calls('time_blocks', 'insert')).map(c => c.payload).find(b => b.start_date === '2026-11-10');
+  const tkPush = await p.evaluate(() => (window.__fetchCalls || []).filter(c => c.url === '/notify-admins').map(c => JSON.parse(c.body)).find(b => b.title.includes('예약권 사용')));
+  chk('예약권 사용: 권에 11/10 14~16시 기록 + 1회 차단 [고정팀 예약] 벤더 14:00~15:00 + block_id + 운영자 푸시 + 확인창', dialogs.length === nTk + 1 && !!tkRow && tkRow.used_date === '2026-11-10' && tkRow.used_start === '14:00' && tkRow.used_end === '16:00' && !!tkRow.block_id
+    && !!tkBlk && tkBlk.reason === '[고정팀 예약] 벤더' && tkBlk.start_time === '14:00' && tkBlk.end_time === '15:00' && tkBlk.end_date === '2026-11-10' && !!tkPush, JSON.stringify({ tkRow, tkBlk, push: !!tkPush }).slice(0, 300));
+  chk('사용 뒤: 남은 예약권 1장 · 쓴 권은 「11/10(화) 14~16시 사용」 · 다시 쓰려 하면 저장 없음', await p.evaluate(async (id) => { const b = document.getElementById('bandTicketBox'); const n = window.__sbCalls.filter(c => c.op !== 'select').length; await bandTicketSheet(id); return b.textContent.includes('예약권 1장') && b.textContent.includes('11/10(화) 14~16시 사용') && b.querySelectorAll('button[onclick^="bandTicketSheet"]').length === 1 && window.__sbCalls.filter(c => c.op !== 'select').length === n; }, tkId));
+  await p.evaluate(() => { gtSheetClose(); document.getElementById('bandSlotSection').scrollIntoView(); }); await p.waitForTimeout(200);
+  await p.locator('#bandSlotSection').screenshot({ path: path.join(SHOT_DIR, 'band-ticket-team.png') });
+  chk('시간차단 출처: [고정팀 예약] 차단은 예약권 · 시간차단 탭에서 잠김 · 다른 팀에겐 「다른 팀 예약」', await p.evaluate(() => { const b = { reason: '[고정팀 예약] 벤더' }; return _blockSource(b) === 'ticket' && _blockLocked(b) && _blockLockHint(b).includes('예약권') && _bandConflictReason(b) === '다른 팀 예약'; }));
   // ── 거절한 팀의 타임 신청이 「다른 팀 신청 중」으로 남던 버그(2026-11-11)
   await p.evaluate((admin) => {
     window.__T.profiles.push({ id: 'gone-team', member_type: 'band', status: 'rejected', band_name_kr: '거절팀', leader_name: '박거절', created_at: '2026-11-01T00:00:00Z' });

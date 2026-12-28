@@ -171,13 +171,14 @@
         function _blockSource(b) {
             const r = String((b && b.reason) || '');
             if (r.startsWith('[고정팀 대체]')) return 'sub';
+            if (r.startsWith('[고정팀 예약]')) return 'ticket'; // 예약권 사용(2026-12-28)
             if (r.startsWith('[고정팀]') || (b && b.band_claim_id)) return 'band';
             if (r.startsWith('[커뮤니티]')) return 'community';
             return 'admin';
         }
-        const _blockLocked = (b) => !!(b && b.band_claim_id && (_blockSource(b) === 'band' || _blockSource(b) === 'sub'));
-        const _blockLockHint = (b) => _blockSource(b) === 'sub' ? '팀 관리 › 건너뛰기권 [삭제]로 관리' : '팀 관리 › 고정 시간 [해제]로 관리';
-        const _BLOCK_SRC_RANK = { band: 0, sub: 1, community: 2, admin: 3 };
+        const _blockLocked = (b) => !!(b && (_blockSource(b) === 'ticket' || b.band_claim_id && (_blockSource(b) === 'band' || _blockSource(b) === 'sub')));
+        const _blockLockHint = (b) => _blockSource(b) === 'ticket' ? '팀 관리 › 예약권 [삭제]로 관리' : _blockSource(b) === 'sub' ? '팀 관리 › 건너뛰기권 [삭제]로 관리' : '팀 관리 › 고정 시간 [해제]로 관리';
+        const _BLOCK_SRC_RANK = { band: 0, sub: 1, ticket: 1, community: 2, admin: 3 };
         const _blockEndExcl = (b) => TIMES[TIMES.indexOf(b.end_time) + 1] || '23:00';
         const _blockTimeText = (b) => `${b.start_time} ~ ${_blockEndExcl(b)}`;
         const _blockPeriod = (b) => (b.start_date && b.end_date) ? `${b.start_date} ~ ${b.end_date}` : b.start_date ? `${b.start_date} ~` : b.end_date ? `~ ${b.end_date}` : '영구';
@@ -303,6 +304,7 @@
 
             const srcChip = (src) => src === 'band' ? '<span class="status-badge sm status-info">고정팀</span>'
                 : src === 'sub' ? '<span class="status-badge sm status-info">대체 합주</span>'
+                : src === 'ticket' ? '<span class="status-badge sm status-info">예약권</span>'
                 : src === 'community' ? '<span class="status-badge sm status-neutral">커뮤니티</span>' : '';
             const renderOne = (b) => {
                 const isOnce = !!_blockOnceDate(b);
@@ -1372,7 +1374,7 @@
         function _blockCellShort(blocks) {
             if (!blocks.length) return '';
             const r = String(blocks[0].reason || '');
-            const short = r.startsWith('[고정팀 대체]') ? '대체' : r.startsWith('[고정팀]') ? '고정팀' : r.startsWith('[커뮤니티]') ? '모임' : (r.replace(/^\[[^\]]*\]\s*/, '').slice(0, 5) || '차단');
+            const short = r.startsWith('[고정팀 대체]') ? '대체' : r.startsWith('[고정팀 예약]') ? '예약권' : r.startsWith('[고정팀]') ? '고정팀' : r.startsWith('[커뮤니티]') ? '모임' : (r.replace(/^\[[^\]]*\]\s*/, '').slice(0, 5) || '차단');
             return blocks.length > 1 ? `${short}+${blocks.length - 1}` : short;
         }
         // 칸 라벨: 첫 차단 사유 (+ 겹치는 다른 차단 수)

@@ -162,6 +162,7 @@
                     `건너뛰기권마다 <strong>대체 합주</strong>(건너뛰는 날 앞뒤 1주일 안, 원래 고정 사용 시간과 같은 시간, 비어 있는 시간) 또는 <strong>1주 무료 연장</strong>(회차 종료일과 다음 입금일이 1주 뒤로) 중 하나를 고릅니다.`,
                     `선택 마감은 <strong>건너뛰는 날 ${BAND_SKIP_DEADLINE_DAYS}일 전</strong>이고, 그때까지 고르지 않으면 1주 연장으로 처리돼요. 한 번 정하면 바꿀 수 없습니다.`,
                     `<strong>팀 사정</strong>으로 일정이 어려운 날이 생기면 <strong>이용 기간 중 1회</strong>, 건너뛸 날 ${BAND_TEAM_SUB_MIN_DAYS}일 전까지 같은 조건(앞뒤 1주일 안 빈 시간, 같은 사용 시간)의 대체 합주를 직접 요청할 수 있어요. 이 요청은 1주 연장으로 바꿀 수 없어요.`,
+                    '운영팀이 <strong>예약권</strong>(추가 합주 시간)을 드린 경우, 같은 카드의 [시간 고르기]로 비어 있는 시간을 골라 1장에 1회 쓸 수 있어요(유효기한이 있으면 그 날짜까지).',
                     '로그인 후 「합주 시간·건너뛰기권」 카드에서 권 목록·요청 버튼을 볼 수 있어요.'))}
                 ${sec('📱', '안내 문자와 연락', ul(
                     '문자 안내: 가입 접수 확인 → 승인(또는 거절) 안내 → 회차마다 입금 안내(입금일 정오 무렵).',
@@ -539,9 +540,9 @@
             }
             const approved = teams.filter(t => t.status === 'approved');
             const ids = teams.filter(t => t.status === 'approved' || bandEndedDate(t)).map(t => t.id);
-            const [paymentsMap, remindersMap, skipsMap, pinsMap] = await Promise.all([fetchBandPayments(ids), fetchBandReminders(ids), fetchBandSkips(ids), fetchBandPins(allIds)]);
+            const [paymentsMap, remindersMap, skipsMap, pinsMap, ticketsMap] = await Promise.all([fetchBandPayments(ids), fetchBandReminders(ids), fetchBandSkips(ids), fetchBandPins(allIds), fetchBandTickets(ids)]);
             teams.forEach(t => { t._ext = bandExtDates(skipsMap[t.id] || []); }); // 1주 연장 → 회차 경계(bandCycleInfo)에 반영
-            state.bandAdminCache = { teams, paymentsMap, remindersMap, claimsMap, skipsMap, defs, pinsMap };
+            state.bandAdminCache = { teams, paymentsMap, remindersMap, claimsMap, skipsMap, defs, pinsMap, ticketsMap };
             if (tab === 'roster') { renderBandRosterTab(view, teams, paymentsMap, remindersMap); return; }
             // 관리 팀(게더링 운영 계정)은 계약·회차·문자 대상이 아니므로 계약 팀 목록과 분리해 보여준다
             const adminTeams = approved.filter(t => _isAdminBandProfile(t));
@@ -885,6 +886,16 @@
             (data || []).slice().sort((a, b) => String(a.skip_date).localeCompare(String(b.skip_date))).forEach(r => { (map[r.profile_id] = map[r.profile_id] || []).push(r); });
             return map;
         }
+        // 예약권(2026-12-28, 마이그레이션 20261228_band_tickets.sql) — 표가 없으면 빈 값 + state._bandNoTickets
+        async function fetchBandTickets(profileIds) {
+            if (!supabaseClient || !profileIds || !profileIds.length) return {};
+            const { data, error } = await supabaseClient.from('band_tickets').select('*').in('profile_id', profileIds);
+            if (error) { state._bandNoTickets = true; return {}; }
+            state._bandNoTickets = false;
+            const map = {};
+            (data || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).forEach(r => { (map[r.profile_id] = map[r.profile_id] || []).push(r); });
+            return map;
+        }
         // 가용성 계산 자료 한 번에: 시간 띠·신청·차단 전체 + 기간 안 멤버 예약·공간 대관(확정+살아 있는 대기)
         async function bandAvailLoad(startDate, days = BAND_AVAIL_DAYS) {
             const endDate = _bandAddDays(startDate, days);
@@ -909,7 +920,7 @@
             }
             return out;
         }
-        const _bandConflictReason = (b) => { const r = String(b.reason || ''); return r.startsWith('[고정팀 대체]') ? '다른 팀 대체 합주' : r.startsWith('[고정팀]') ? '다른 고정팀' : r.startsWith('[커뮤니티]') ? '커뮤니티 모임' : '게더링 차단'; };
+        const _bandConflictReason = (b) => { const r = String(b.reason || ''); return r.startsWith('[고정팀 대체]') ? '다른 팀 대체 합주' : r.startsWith('[고정팀 예약]') ? '다른 팀 예약' : r.startsWith('[고정팀]') ? '다른 고정팀' : r.startsWith('[커뮤니티]') ? '커뮤니티 모임' : '게더링 차단'; };
         // 특정 날짜·시간대(inclusive 슬롯 인덱스)와 겹치는 사유 — 예약·대관·1회 차단·기간 짧은 반복 차단(weeklyToo 면 반복 차단 전부)
         function bandDateConflicts(ctx, dateStr, sIdx, eIdx, opts = {}) {
             const out = [];
@@ -1163,6 +1174,9 @@
         // ── 관리자: 승인(달력 반영)·고정 시간 등록·건너뛰기권 부여·해제 ──
         const _bandBlockReason = (t) => `[고정팀] ${(t.band_name_kr || t.name || '').trim()}`;
         const _bandSubReason = (t) => `[고정팀 대체] ${(t.band_name_kr || t.name || '').trim()}`;
+        const _bandTicketReason = (t) => `[고정팀 예약] ${(t.band_name_kr || t.name || '').trim()}`;
+        const BAND_TICKET_LOOKAHEAD = 28; // 예약권으로 고를 수 있는 범위(오늘부터 N일, 유효기한이 더 이르면 거기까지)
+        const bandTicketState = (k, today) => k.used_date ? 'used' : (k.expires_on && k.expires_on < (today || bandTodayStr()) ? 'expired' : 'open');
         const _bandCache = () => state.bandAdminCache || {};
         // 반복 차단 생성(마이그레이션 전이면 새 컬럼 없이 재시도) → block id | null
         async function _bandInsertBlock(row) {
@@ -1288,10 +1302,26 @@
                         <div class="gaa-btn-row">
                             <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="toggleBandBox('bs-reg-${t.id}')">+ 고정 시간</button>
                             <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="toggleBandBox('bs-skip-${t.id}')"${approved.length ? '' : ' disabled'}>+ 건너뛰기권</button>
+                            <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="toggleBandBox('bs-tk-${t.id}')">+ 예약권</button>
                         </div></div>
                     ${claimRows}
                     ${upcoming.length ? `<div class="band-muted" style="margin-top:8px;font-weight:600">건너뛰기권 ${upcoming.length}장</div>${upcoming.map(skipRow).join('')}` : ''}
                     ${past.length ? `<details class="band-skip-past"><summary class="band-muted">지난 건너뛰기 ${past.length}건</summary>${past.map(skipRow).join('')}</details>` : ''}
+                    ${bandTicketAdminHTML(t, today)}
+                    <div id="bs-tk-${t.id}" class="band-inline-form" hidden>
+                        <div class="band-form-grid">
+                            <label>사용 시간<select id="bt-hours-${t.id}" class="band-input">${[1, 2, 3, 4, 5].map(h => `<option value="${h}"${h === 2 ? ' selected' : ''}>${h}시간</option>`).join('')}</select></label>
+                            <label>장수<select id="bt-count-${t.id}" class="band-input">${[1, 2, 3, 4, 5].map(n => `<option value="${n}">${n}장</option>`).join('')}</select></label>
+                            <label>유효기한(선택)<input type="date" id="bt-exp-${t.id}" class="band-input" min="${today}"></label>
+                            <label>사유<input type="text" id="bt-reason-${t.id}" class="band-input" placeholder="예: 공연 준비 · 이벤트 당첨"></label>
+                        </div>
+                        <div class="band-muted" style="margin-bottom:6px">팀이 로그인해 비어 있는 시간을 직접 골라 1장에 1회 씁니다. 고른 시간은 멤버 예약·대관 달력에서 막힙니다.</div>
+                        <div id="bt-result-${t.id}" class="band-form-result"></div>
+                        <div class="gaa-btn-row">
+                            <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" onclick="bandGrantTicket('${t.id}', this)">부여</button>
+                            <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="toggleBandBox('bs-tk-${t.id}')">취소</button>
+                        </div>
+                    </div>
                     <div id="bs-reg-${t.id}" class="band-inline-form" hidden>
                         <div class="band-form-grid">
                             <label>시간 띠<select id="bs-def-${t.id}" class="band-input">${defOpts || '<option value="">시간 띠가 없습니다</option>'}</select></label>
@@ -1369,6 +1399,54 @@
                 fetchAndRenderBandTeamList();
             } catch (e) { console.error('band register slot:', e); showErr('등록하지 못했습니다. (' + (e.message || e) + ')'); }
             finally { _bandBusy(btn, false); }
+        }
+        // ── 예약권(운영자): 목록·부여·삭제 ──
+        function bandTicketChip(k, today) {
+            const st = bandTicketState(k, today);
+            return st === 'used' ? `<span class="status-badge sm status-approved">${_bandMDW(k.used_date)} ${_bandRangeText(k.used_start, k.used_end)} 사용</span>`
+                : st === 'expired' ? '<span class="status-badge sm status-neutral">기한 지남</span>' : '<span class="status-badge sm status-info">미사용</span>';
+        }
+        const bandTicketLabel = (k) => `${k.hours}시간${k.expires_on ? ` <span class="band-muted">· ${bandMD(k.expires_on)}까지</span>` : ''}${k.reason ? ` <span class="band-muted">· ${escHtml(k.reason)}</span>` : ''}`;
+        function bandTicketAdminHTML(t, today) {
+            const list = (_bandCache().ticketsMap || {})[t.id] || [];
+            if (!list.length) return '';
+            const open = list.filter(k => bandTicketState(k, today) === 'open').length;
+            return `<div class="band-muted" style="margin-top:8px;font-weight:600">예약권 ${list.length}장${open ? ` · 미사용 ${open}` : ''}</div>` + list.map(k => `<div class="band-slot-row"><span>${bandTicketLabel(k)} ${bandTicketChip(k, today)}</span>
+                <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-ghost-danger" onclick="bandTicketDelete('${k.id}', this)">삭제</button></div>`).join('');
+        }
+        async function bandGrantTicket(teamId, btn) {
+            if (!supabaseClient || !isBandAdmin()) return;
+            const res = document.getElementById(`bt-result-${teamId}`);
+            const showErr = (m) => { if (res) { res.textContent = m; res.style.color = '#e74c3c'; } };
+            if (res) res.textContent = '';
+            const hours = parseInt(document.getElementById(`bt-hours-${teamId}`)?.value, 10) || 0;
+            const count = Math.min(5, Math.max(1, parseInt(document.getElementById(`bt-count-${teamId}`)?.value, 10) || 1));
+            const exp = document.getElementById(`bt-exp-${teamId}`)?.value || null;
+            const reason = (document.getElementById(`bt-reason-${teamId}`)?.value || '').trim();
+            if (hours < 1 || hours > 8) { showErr('사용 시간을 선택해주세요.'); return; }
+            if (exp && exp < bandTodayStr()) { showErr('유효기한은 오늘 이후로 정해주세요.'); return; }
+            _bandBusy(btn, true, '부여 중…');
+            try {
+                const rows = Array.from({ length: count }, () => ({ profile_id: teamId, hours, expires_on: exp, reason: reason || '운영자 부여' }));
+                const { error } = await supabaseClient.from('band_tickets').insert(rows);
+                if (error) { console.error('band_tickets insert:', error); showErr(/band_tickets|schema cache|does not exist/i.test(error.message || '') ? '예약권 표가 없습니다. 20261228_band_tickets.sql 을 실행해주세요.' : '부여하지 못했습니다. (' + error.message + ')'); return; }
+                showToast(`예약권 ${hours}시간 ${count}장을 부여했습니다.`);
+                renderBandAdminTab();
+            } finally { _bandBusy(btn, false); }
+        }
+        async function bandTicketDelete(ticketId, btn) {
+            if (!supabaseClient || !isBandAdmin()) return;
+            const k = Object.values(_bandCache().ticketsMap || {}).flat().find(x => x.id === ticketId);
+            if (!k) return;
+            if (!confirm(k.used_date ? `${_bandMDW(k.used_date)} ${_bandRangeText(k.used_start, k.used_end)} 에 쓴 예약권입니다. 삭제하면 그 시간의 달력 차단도 함께 풀립니다. 삭제할까요?` : '이 예약권을 삭제할까요?')) return;
+            _bandBusy(btn, true);
+            try {
+                const { error } = await supabaseClient.from('band_tickets').delete().eq('id', ticketId);
+                if (error) { showToast('삭제하지 못했습니다.'); return; }
+                if (k.block_id) { await supabaseClient.from('time_blocks').delete().eq('id', k.block_id); if (typeof fetchBlocks === 'function') fetchBlocks().catch(() => {}); }
+                showToast('예약권을 삭제했습니다.');
+                renderBandAdminTab();
+            } finally { _bandBusy(btn, false); }
         }
         async function bandGrantSkip(teamId, btn) {
             if (!supabaseClient || !isBandAdmin()) return;
@@ -1548,13 +1626,14 @@
             const sec = document.getElementById('bandSlotSection');
             if (!sec) return;
             if (!profile || !supabaseClient || _isAdminBandProfile(profile)) { sec.classList.add('hidden'); return; }
-            const [claims, skipsMap] = await Promise.all([fetchBandSlotClaims([profile.id]), fetchBandSkips([profile.id])]);
+            const [claims, skipsMap, ticketsMap] = await Promise.all([fetchBandSlotClaims([profile.id]), fetchBandSkips([profile.id]), fetchBandTickets([profile.id])]);
             const skips = skipsMap[profile.id] || [];
+            const tickets = ticketsMap[profile.id] || []; state.bandTickets = tickets;
             state.bandMyClaims = claims; state.bandSkips = skips;
             profile._ext = bandExtDates(skips);
             renderBandHomeTiles(); // 요약 타일 「고정 시간」은 승인된 타임으로
             const approved = claims.filter(c => c.status === 'approved'), pending = claims.filter(c => c.status === 'pending');
-            if (!claims.length && !skips.length) { sec.classList.add('hidden'); return; }
+            if (!claims.length && !skips.length && !tickets.length) { sec.classList.add('hidden'); return; }
             const today = bandTodayStr();
             const upcoming = skips.filter(s => s.skip_date >= today), past = skips.filter(s => s.skip_date < today);
             const skipRow = (s) => {
@@ -1571,6 +1650,7 @@
             sec.classList.remove('hidden');
             sec.innerHTML = `
                 <div class="band-section-head"><span class="band-section-title">📅 합주 시간·건너뛰기권</span>${upcoming.length ? `<span class="status-badge sm status-info">권 ${upcoming.length}장</span>` : ''}</div>
+                ${bandTicketTeamHTML(tickets, today)}
                 ${approved.length ? `<div class="band-kv-grid">${approved.map(c => `<div class="band-kv"><span>매주 ${BAND_DOW[c.day_of_week]}요일</span><strong>${_bandRangeText(c.start_time, c.end_time)}<span class="band-muted" style="font-weight:400"> · ${bandMD(c.start_date)}부터</span></strong></div>`).join('')}</div>` : ''}
                 ${pending.length ? `<div class="band-muted" style="margin-top:6px">승인 대기 중인 타임: ${escHtml(bandClaimsText(pending))}</div>` : ''}
                 ${approved.some(c => c.block_id) ? (() => { const used = bandTeamSubUsed(skips); return `<div class="band-skip-row" id="bandTeamSubRow" style="margin-top:8px"><div><strong>대체 합주 요청권</strong> <span class="band-muted">· 이용 기간 중 1회 · 팀 사정으로 일정이 어려운 날, 건너뛸 날 ${BAND_TEAM_SUB_MIN_DAYS}일 전까지</span>${used ? `<div class="band-muted">${_bandMDW(used.skip_date)} 대신 ${_bandMDW(used.substitute_date)} ${_bandRangeText(used.substitute_start, used.substitute_end)} 로 사용했어요.</div>` : ''}</div>
@@ -1579,6 +1659,79 @@
                     <div class="band-muted" style="margin:-2px 0 8px">예약·대관과 겹쳐 건너뛰는 주마다 1장. <strong>같은 고정 사용 시간의 대체 합주</strong>(건너뛰는 날 앞뒤 1주일 안) 또는 <strong>1주 무료 연장</strong> 중 하나를 고르면 끝이에요.</div>
                     ${upcoming.map(skipRow).join('')}</div>` : (approved.length ? '<div class="band-muted" style="margin-top:8px">예정된 건너뛰기가 없어요.</div>' : '')}
                 ${past.length ? `<details class="band-skip-past"><summary class="band-muted">지난 건너뛰기 ${past.length}건</summary>${past.map(skipRow).join('')}</details>` : ''}`;
+        }
+        // ── 예약권(팀): 목록 → 시간 고르기 → 1회 차단 「[고정팀 예약] 팀명」 + 사용 기록 ──
+        function bandTicketTeamHTML(tickets, today) {
+            if (!tickets || !tickets.length) return '';
+            const open = tickets.filter(k => bandTicketState(k, today) === 'open');
+            const upcomingUse = tickets.filter(k => k.used_date && k.used_date >= today);
+            const old = tickets.filter(k => !open.includes(k) && !upcomingUse.includes(k));
+            const row = (k) => `<div class="band-skip-row${bandTicketState(k, today) === 'open' ? '' : ' past'}"><div><strong>예약권 ${k.hours}시간</strong>${k.expires_on ? ` <span class="band-muted">· ${bandMD(k.expires_on)}까지</span>` : ''}${k.reason && k.reason !== '운영자 부여' ? ` <span class="band-muted">· ${escHtml(k.reason)}</span>` : ''}</div>
+                <div class="band-skip-right">${bandTicketState(k, today) === 'open' ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-primary" onclick="bandTicketSheet('${k.id}')">시간 고르기</button>` : bandTicketChip(k, today)}</div></div>`;
+            return `<div class="band-card-section" id="bandTicketBox"><div class="band-card-head"><span>🎟️ 예약권${open.length ? ` ${open.length}장` : ''}</span></div>
+                <div class="band-muted" style="margin:-2px 0 8px">운영팀이 드린 추가 합주 시간이에요. 비어 있는 시간을 골라 1장에 1회 쓸 수 있고, 고른 뒤에는 바꿀 수 없어요.</div>
+                ${open.concat(upcomingUse).map(row).join('')}
+                ${old.length ? `<details class="band-skip-past"><summary class="band-muted">지난 예약권 ${old.length}건</summary>${old.map(row).join('')}</details>` : ''}</div>`;
+        }
+        // 날짜 범위 [from, to] 에서 dur 슬롯이 통째로 비어 있는 시작 시각 목록(오늘 지난 시각 제외)
+        async function _bandFreeDays(from, to, dur) {
+            const today = bandTodayStr(), now = new Date();
+            const span = Math.max(0, Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 86400000));
+            const ctx = await bandAvailLoad(from, span);
+            const days = [];
+            for (let d = from; d <= to; d = _bandAddDays(d, 1)) {
+                if (d < today) continue;
+                const opts = [];
+                for (let i = 0; i + dur - 1 < TIMES.length; i++) {
+                    if (d === today && _bandH(TIMES[i]) <= now.getHours()) continue;
+                    if (!bandDateConflicts(ctx, d, i, i + dur - 1, { weeklyToo: true }).length) opts.push(i);
+                }
+                days.push({ d, opts });
+            }
+            return days;
+        }
+        async function bandTicketSheet(ticketId) {
+            const k = (state.bandTickets || []).find(x => x.id === ticketId);
+            if (!k || !supabaseClient) return;
+            const today = bandTodayStr();
+            if (bandTicketState(k, today) !== 'open') { showToast('이미 썼거나 기한이 지난 예약권이에요.'); return; }
+            gtSheetOpen(`예약권 ${k.hours}시간 · 시간 고르기`, _bandLoadingHTML());
+            let to = _bandAddDays(today, BAND_TICKET_LOOKAHEAD);
+            if (k.expires_on && k.expires_on < to) to = k.expires_on;
+            const days = (await _bandFreeDays(today, to, k.hours)).filter(x => x.opts.length);
+            const body = document.querySelector('#gtSheet .cm-sheet-body');
+            if (!body) return;
+            body.innerHTML = `<div class="band-muted" style="margin-bottom:10px">${_bandMDW(today)} ~ ${_bandMDW(to)} 사이에 ${k.hours}시간이 통째로 비어 있는 시간만 보여줘요. 고르면 그 시간이 바로 팀 합주로 잡히고, 바꿀 수 없어요.</div>`
+                + (days.length ? _bandSubDaysHTML(days, k.hours, (d, t) => `bandTicketPick('${k.id}','${d}','${t}')`) : _bandEmptyHTML('이 기간에는 비어 있는 시간이 없어요. 요청사항으로 알려주세요.'));
+        }
+        async function bandTicketPick(ticketId, date, startT) {
+            const k = (state.bandTickets || []).find(x => x.id === ticketId);
+            const p = state.bandProfile;
+            if (!k || !p || !supabaseClient || bandTicketPick._busy) return;
+            const si = TIMES.indexOf(startT), endBlock = TIMES[si + k.hours - 1];
+            if (si < 0 || !endBlock) return;
+            const endExcl = _bandBlockEndExcl(endBlock);
+            if (k.expires_on && date > k.expires_on) { showToast('유효기한이 지난 날짜예요.'); return; }
+            if (!confirm(`${_bandMDW(date)} ${_bandRangeText(startT, endExcl)} 에 예약권을 쓸까요? 선택 후에는 바꿀 수 없어요.`)) return;
+            bandTicketPick._busy = true;
+            try {
+                const fresh = await bandAvailLoad(date, 0); // 고르는 사이 잡힌 예약·대관이 없는지 다시 확인
+                if (bandDateConflicts(fresh, date, si, si + k.hours - 1, { weeklyToo: true }).length) { showToast('그 시간은 방금 다른 일정이 잡혔어요. 다른 시간을 골라주세요.'); return; }
+                // 권을 먼저 「사용」으로 선점(미사용일 때만) → 차단 생성. 차단이 실패하면 권을 되돌린다.
+                const { data: claimed, error: e1 } = await supabaseClient.from('band_tickets').update({ used_date: date, used_start: startT, used_end: endExcl, used_at: new Date().toISOString() }).eq('id', k.id).is('used_date', null).select('id');
+                if (e1) throw e1;
+                if (!claimed || !claimed.length) { showToast('이미 사용한 예약권이에요.'); gtSheetClose(); await renderBandSlotSection(p); return; }
+                let blockId = null;
+                try { blockId = await _bandInsertBlock({ day_of_week: new Date(date + 'T00:00:00').getDay(), start_time: startT, end_time: endBlock, reason: _bandTicketReason(p), start_date: date, end_date: date, band_claim_id: null, skip_dates: [] }); }
+                catch (e) { console.error('ticket block:', e); }
+                if (!blockId) { showToast('달력에 잡지 못했습니다. 요청사항으로 알려주세요.', 5000); }
+                else await supabaseClient.from('band_tickets').update({ block_id: blockId }).eq('id', k.id);
+                gtSheetClose();
+                showToast(`${_bandMDW(date)} ${_bandRangeText(startT, endExcl)} 예약권으로 잡았습니다.`);
+                try { Promise.resolve(sendAdminPush('🎟️ 고정팀 예약권 사용', `${p.band_name_kr || p.name || ''} · ${_bandMDW(date)} ${_bandRangeText(startT, endExcl)}`)).catch(() => {}); } catch (_) {}
+                await renderBandSlotSection(p);
+            } catch (e) { console.error('ticket use:', e); showToast('저장하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
+            finally { bandTicketPick._busy = false; }
         }
         async function bandSkipExtend(skipId, btn) {
             const s = (state.bandSkips || []).find(x => x.id === skipId);
