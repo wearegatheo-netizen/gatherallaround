@@ -426,6 +426,18 @@ const FAKE_SB = `
   await p.evaluate(() => { gtSheetClose(); document.getElementById('bandSlotSection').scrollIntoView(); }); await p.waitForTimeout(200);
   await p.locator('#bandSlotSection').screenshot({ path: path.join(SHOT_DIR, 'band-ticket-team.png') });
   chk('시간차단 출처: [고정팀 예약] 차단은 예약권 · 시간차단 탭에서 잠김 · 다른 팀에겐 「다른 팀 예약」', await p.evaluate(() => { const b = { reason: '[고정팀 예약] 벤더' }; return _blockSource(b) === 'ticket' && _blockLocked(b) && _blockLockHint(b).includes('예약권') && _bandConflictReason(b) === '다른 팀 예약'; }));
+  // 고정 사용이 끝나면 예약권도 사라진다(2026-12-28)
+  const voidRes = await p.evaluate(async (id) => {
+    const T = window.__T; const before = T.band_tickets.length;
+    T.band_tickets.push({ id: 'tk-future', profile_id: id, hours: 2, used_date: '2026-12-20', used_start: '10:00', used_end: '12:00', block_id: 'blk-tkf' });
+    T.time_blocks.push({ id: 'blk-tkf', day_of_week: 0, start_time: '10:00', end_time: '11:00', reason: '[고정팀 예약] 벤더', start_date: '2026-12-20', end_date: '2026-12-20' });
+    const prof = Object.assign({}, state.bandProfile, { band_end_date: '2026-11-08' });
+    const picked = await (async () => { const n = window.__sbCalls.filter(c => c.op !== 'select').length; const keep = state.bandProfile; state.bandProfile = prof; await bandTicketPick(T.band_tickets.find(k => !k.used_date).id, '2026-11-12', '10:00'); state.bandProfile = keep; return window.__sbCalls.filter(c => c.op !== 'select').length - n; })();
+    const n = await _bandVoidTickets(id, '2026-11-12');
+    return { before, picked, n, left: T.band_tickets.filter(k => k.profile_id === id).map(k => k.used_date), blk: T.time_blocks.some(b => b.id === 'blk-tkf'), usedBlk: T.time_blocks.some(b => b.start_date === '2026-11-10' && b.reason === '[고정팀 예약] 벤더') };
+  }, VANDOR);
+  chk('종료 뒤 예약권: 종료 예정일 뒤 날짜는 못 고름(저장 없음) · 정리 = 안 쓴 권 + 종료 뒤로 잡은 사용(차단 포함) 삭제, 이미 쓴 11/10 기록·차단은 남음', voidRes.picked === 0 && voidRes.n === 2 && voidRes.left.length === 1 && voidRes.left[0] === '2026-11-10' && !voidRes.blk && voidRes.usedBlk, JSON.stringify(voidRes));
+  chk('끝난 팀 화면: 예약권 줄 없음', await p.evaluate(async () => { const keep = state.bandProfile; await renderBandSlotSection(Object.assign({}, keep, { band_ended_at: '2026-11-01' })); const gone = !document.getElementById('bandTicketBox'); await renderBandSlotSection(keep); return gone; }));
   // ── 거절한 팀의 타임 신청이 「다른 팀 신청 중」으로 남던 버그(2026-11-11)
   await p.evaluate((admin) => {
     window.__T.profiles.push({ id: 'gone-team', member_type: 'band', status: 'rejected', band_name_kr: '거절팀', leader_name: '박거절', created_at: '2026-11-01T00:00:00Z' });
