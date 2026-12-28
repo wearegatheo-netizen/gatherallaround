@@ -859,6 +859,31 @@ export async function handle(env, body, meta = {}) {
 
     // ── 공간 이용 안내의 「로그인한 사람에게만 보일 값」(출입 번호·담당자 연락처, 표 band_settings — 합주팀 운영 안내와 같은 값) ──
     //   읽기: 승인된 게더링 멤버 · 쓰기: 운영 총괄. 표가 없으면(마이그레이션 전) 빈 값 + missing.
+    // 고정팀: 예약권으로 잡은 시간을 팀이 직접 취소(2026-12-30) — 사용일 전날까지. 차단을 지우고 권을 미사용으로 되돌린다(다시 쓸 수 있음).
+    //   팀 계정은 time_blocks 를 지울 권한도, 쓴 권을 되돌릴 권한(DB 트리거 TICKET_USED)도 없어 서버(service role)가 본인 권인지 확인하고 대신 한다.
+    if (action === 'band_ticket_cancel') {
+        const a = actors.find(x => x.bandOk && x.sbUid);
+        if (!a) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: '승인된 합주팀만 할 수 있습니다.' }];
+        const id = String(body.ticket_id || '');
+        if (!/^[0-9a-f-]{36}$/i.test(id)) return [400, { ok: false, error: 'bad_request', message: '요청이 올바르지 않습니다.' }];
+        const r = await sbFetch(env, `band_tickets?select=*&id=eq.${enc(id)}&profile_id=eq.${enc(a.sbUid)}&limit=1`);
+        const k = r.ok ? (((await r.json().catch(() => [])) || [])[0] || null) : null;
+        if (!k) return [404, { ok: false, error: 'not_found', message: '예약권을 찾지 못했습니다.' }];
+        if (!k.used_date) return [409, { ok: false, error: 'not_used', message: '아직 쓰지 않은 예약권입니다.' }];
+        if (String(k.used_date) <= kstToday()) return [409, { ok: false, error: 'late', message: '예약 취소는 사용일 전날까지 할 수 있습니다.' }];
+        // 권을 먼저 되돌린다(그 사용 기록일 때만) → 차단 삭제. 순서가 반대면 차단만 지워지고 권은 「사용」으로 남을 수 있다.
+        const w = await sbFetch(env, `band_tickets?id=eq.${enc(id)}&used_date=eq.${enc(k.used_date)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ used_date: null, used_start: null, used_end: null, used_at: null, block_id: null }) });
+        const done = w.ok ? ((await w.json().catch(() => [])) || []) : [];
+        if (!done.length) return [409, { ok: false, error: 'changed', message: '이미 처리된 예약권입니다. 새로고침 후 확인해주세요.' }];
+        if (k.block_id) await sbFetch(env, `time_blocks?id=eq.${enc(k.block_id)}`, { method: 'DELETE' }).catch(() => {});
+        const origin = String((meta && meta.origin) || '');
+        if (origin) {
+            const [, mm, dd] = String(k.used_date).split('-');
+            const team = String((a.p && (a.p.band_name_kr || a.p.name)) || '').slice(0, 30);
+            await fetch(`${origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '🎟️ 고정팀 예약권 취소', body: `${team} · ${Number(mm)}/${Number(dd)} ${k.used_start}~${k.used_end}`, roles: ['운영 총괄'] }) }).catch(() => {});
+        }
+        return [200, { ok: true }];
+    }
     if (action === 'space_info' || action === 'space_info_save') {
         const okRead = actors.some(x => x.member || x.sup);
         if (!okRead) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: '승인된 멤버만 볼 수 있습니다.' }];

@@ -162,7 +162,7 @@
                     `건너뛰기권마다 <strong>대체 합주</strong>(건너뛰는 날 앞뒤 1주일 안, 원래 고정 사용 시간과 같은 시간, 비어 있는 시간) 또는 <strong>1주 무료 연장</strong>(회차 종료일과 다음 입금일이 1주 뒤로) 중 하나를 고릅니다.`,
                     `선택 마감은 <strong>건너뛰는 날 ${BAND_SKIP_DEADLINE_DAYS}일 전</strong>이고, 그때까지 고르지 않으면 1주 연장으로 처리돼요. 한 번 정하면 바꿀 수 없습니다.`,
                     `<strong>팀 사정</strong>으로 일정이 어려운 날이 생기면 <strong>이용 기간 중 1회</strong>, 건너뛸 날 ${BAND_TEAM_SUB_MIN_DAYS}일 전까지 같은 조건(앞뒤 1주일 안 빈 시간, 같은 사용 시간)의 대체 합주를 직접 요청할 수 있어요. 이 요청은 1주 연장으로 바꿀 수 없어요.`,
-                    '운영팀이 <strong>예약권</strong>(추가 합주 시간)을 드린 경우, 같은 카드의 [시간 고르기]로 비어 있는 시간을 골라 1장에 1회 쓸 수 있어요(유효기한이 있으면 그 날짜까지). 고정 사용이 끝나면 남은 예약권도 함께 없어져요.',
+                    '운영팀이 <strong>예약권</strong>(추가 합주 시간)을 드린 경우, 같은 카드의 [시간 고르기]로 비어 있는 시간을 골라 1장에 1회 쓸 수 있어요(유효기한이 있으면 그 날짜까지). 잡은 시간은 사용일 전날까지 취소할 수 있고, 취소하면 예약권이 다시 살아나요. 고정 사용이 끝나면 남은 예약권도 함께 없어져요.',
                     '로그인 후 「합주 시간·건너뛰기권」 카드에서 권 목록·요청 버튼을 볼 수 있어요.'))}
                 ${sec('📱', '안내 문자와 연락', ul(
                     '문자 안내: 가입 접수 확인 → 승인(또는 거절) 안내 → 회차마다 입금 안내(입금일 정오 무렵).',
@@ -1694,9 +1694,9 @@
             const upcomingUse = tickets.filter(k => k.used_date && k.used_date >= today);
             const old = tickets.filter(k => !open.includes(k) && !upcomingUse.includes(k));
             const row = (k) => `<div class="band-skip-row${bandTicketState(k, today) === 'open' ? '' : ' past'}"><div><strong>예약권 ${k.hours}시간</strong>${k.expires_on ? ` <span class="band-muted">· ${bandMD(k.expires_on)}까지</span>` : ''}${k.reason && k.reason !== '운영자 부여' ? ` <span class="band-muted">· ${escHtml(k.reason)}</span>` : ''}</div>
-                <div class="band-skip-right">${bandTicketState(k, today) === 'open' ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-primary" onclick="bandTicketSheet('${k.id}')">시간 고르기</button>` : bandTicketChip(k, today)}</div></div>`;
+                <div class="band-skip-right">${bandTicketState(k, today) === 'open' ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-primary" onclick="bandTicketSheet('${k.id}')">시간 고르기</button>` : bandTicketChip(k, today)}${k.used_date && k.used_date > today ? ` <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-ghost-danger" onclick="bandTicketCancel('${k.id}', this)">예약 취소</button>` : ''}</div></div>`;
             return `<div class="band-card-section" id="bandTicketBox"><div class="band-card-head"><span>🎟️ 예약권${open.length ? ` ${open.length}장` : ''}</span></div>
-                <div class="band-muted" style="margin:-2px 0 8px">운영팀이 드린 추가 합주 시간이에요. 비어 있는 시간을 골라 1장에 1회 쓸 수 있고, 고른 뒤에는 바꿀 수 없어요.</div>
+                <div class="band-muted" style="margin:-2px 0 8px">운영팀이 드린 추가 합주 시간이에요. 비어 있는 시간을 골라 1장에 1회 쓸 수 있어요. 잡은 시간은 사용일 전날까지 취소할 수 있고, 취소하면 예약권이 다시 살아나요.</div>
                 ${open.concat(upcomingUse).map(row).join('')}
                 ${old.length ? `<details class="band-skip-past"><summary class="band-muted">지난 예약권 ${old.length}건</summary>${old.map(row).join('')}</details>` : ''}</div>`;
         }
@@ -1730,7 +1730,7 @@
             const days = (await _bandFreeDays(today, to, k.hours)).filter(x => x.opts.length);
             const body = document.querySelector('#gtSheet .cm-sheet-body');
             if (!body) return;
-            body.innerHTML = `<div class="band-muted" style="margin-bottom:10px">${_bandMDW(today)} ~ ${_bandMDW(to)} 사이에 ${k.hours}시간이 통째로 비어 있는 시간만 보여줘요. 고르면 그 시간이 바로 팀 합주로 잡히고, 바꿀 수 없어요.</div>`
+            body.innerHTML = `<div class="band-muted" style="margin-bottom:10px">${_bandMDW(today)} ~ ${_bandMDW(to)} 사이에 ${k.hours}시간이 통째로 비어 있는 시간만 보여줘요. 고르면 그 시간이 바로 팀 합주로 잡혀요. 사용일 전날까지는 취소하고 다시 고를 수 있어요.</div>`
                 + (days.length ? _bandSubDaysHTML(days, k.hours, (d, t) => `bandTicketPick('${k.id}','${d}','${t}')`) : _bandEmptyHTML('이 기간에는 비어 있는 시간이 없어요. 요청사항으로 알려주세요.'));
         }
         async function bandTicketPick(ticketId, date, startT) {
@@ -1742,7 +1742,7 @@
             const endExcl = _bandBlockEndExcl(endBlock);
             if (k.expires_on && date > k.expires_on) { showToast('유효기한이 지난 날짜예요.'); return; }
             if (bandEndedDate(p) || p.band_end_date && date > p.band_end_date) { showToast('고정 사용 종료일 뒤로는 예약권을 쓸 수 없어요.'); return; }
-            if (!confirm(`${_bandMDW(date)} ${_bandRangeText(startT, endExcl)} 에 예약권을 쓸까요? 선택 후에는 바꿀 수 없어요.`)) return;
+            if (!confirm(`${_bandMDW(date)} ${_bandRangeText(startT, endExcl)} 에 예약권을 쓸까요? 사용일 전날까지는 취소할 수 있어요.`)) return;
             bandTicketPick._busy = true;
             try {
                 const fresh = await bandAvailLoad(date, 0); // 고르는 사이 잡힌 예약·대관이 없는지 다시 확인
@@ -1763,6 +1763,28 @@
                 await renderBandSlotSection(p);
             } catch (e) { console.error('ticket use:', e); showToast('저장하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
             finally { bandTicketPick._busy = false; }
+        }
+        // 예약권으로 잡은 시간 취소(팀, 2026-12-30): 사용일 전날까지 — 차단이 풀리고 권은 미사용으로 돌아온다
+        async function bandTicketCancel(ticketId, btn) {
+            const k = (state.bandTickets || []).find(x => x.id === ticketId), p = state.bandProfile;
+            if (!k || !p || !supabaseClient || !k.used_date) return;
+            if (k.used_date <= bandTodayStr()) { showToast('예약 취소는 사용일 전날까지 할 수 있어요.'); return; }
+            if (!confirm(`${_bandMDW(k.used_date)} ${_bandRangeText(k.used_start, k.used_end)} 예약을 취소할까요? 예약권은 다시 쓸 수 있게 돌아와요.`)) return;
+            _bandBusy(btn, true);
+            const blockId = k.block_id, when = `${_bandMDW(k.used_date)} ${_bandRangeText(k.used_start, k.used_end)}`; // 되돌리기 전에 잡아 둔다
+            try {
+                const res = await _gwAction('band_ticket_cancel', { ticket_id: k.id });
+                if (res.down) { // 서버 함수가 없는 환경 — 직접 처리
+                    const { error } = await supabaseClient.from('band_tickets').update({ used_date: null, used_start: null, used_end: null, used_at: null, block_id: null }).eq('id', k.id);
+                    if (error) throw error;
+                    if (blockId) await supabaseClient.from('time_blocks').delete().eq('id', blockId);
+                    Promise.resolve(sendAdminPush('🎟️ 고정팀 예약권 취소', `${p.band_name_kr || p.name || ''} · ${when}`)).catch(() => {});
+                } else if (!res.ok) { showToast(res.message || '취소하지 못했습니다. 잠시 후 다시 시도해주세요.', 4500); if (res.error === 'changed') await renderBandSlotSection(p); return; }
+                showToast('예약을 취소했습니다. 예약권을 다시 쓸 수 있어요.');
+                if (typeof fetchBlocks === 'function') fetchBlocks().catch(() => {});
+                await renderBandSlotSection(p);
+            } catch (e) { console.error('ticket cancel:', e); showToast('취소하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
+            finally { _bandBusy(btn, false); }
         }
         async function bandSkipExtend(skipId, btn) {
             const s = (state.bandSkips || []).find(x => x.id === skipId);

@@ -168,6 +168,18 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
         ok('예약권 사용: 서버가 운영 총괄 푸시(팀 · 날짜 · 시간)', !t1.error && sentB.length === 1 && sentB[0].title === '🎟️ 고정팀 예약권 사용' && sentB[0].body === '반도 · 1/5 14:00~16:00' && sentB[0].roles[0] === '운영 총괄', JSON.stringify([t1.error, sentB]));
         await blk('[고정팀 대체] 반도');
         ok('대체 합주: 서버가 운영 총괄 푸시', sentB.length === 2 && sentB[1].title === '🔁 고정팀 대체 합주');
+        { // 예약권 취소(팀): 본인 권·사용일 전날까지 → 권 되돌림 + 차단 삭제 + 푸시
+            const TK = '11111111-1111-4111-8111-111111111111';
+            const run = (ids, row) => { log = []; canned = { 'band_tickets': row ? [row] : [] }; return handle(env, { action: 'band_ticket_cancel', ticket_id: TK, ...ids }, { origin: 'https://site.test' }); };
+            const fut = { id: TK, profile_id: 'x', hours: 2, used_date: future(5), used_start: '14:00', used_end: '16:00', block_id: '22222222-2222-4222-8222-222222222222' };
+            let [st1, c1] = await run(band, fut);
+            const patched = log.find(l => l.method === 'PATCH' && /^band_tickets/.test(l.path)), del = log.find(l => l.method === 'DELETE' && /^time_blocks\?id=eq\.22222222/.test(l.path));
+            ok('예약권 취소: 권을 미사용으로(그 사용 기록일 때만) + 차단 삭제 + 운영 총괄 푸시', st1 === 200 && c1.ok && !!patched && /used_date=eq\./.test(patched.path) && patched.body.used_date === null && !!del && sentB.some(x => x.title === '🎟️ 고정팀 예약권 취소' && /14:00~16:00/.test(x.body)), JSON.stringify([st1, c1, !!patched, !!del]));
+            let [st2, c2] = await run(band, Object.assign({}, fut, { used_date: future(0) }));
+            ok('예약권 취소: 사용일 당일·지난 날은 거절', st2 === 409 && c2.error === 'late' && !log.some(l => l.method === 'PATCH'));
+            let [st3, c3] = await run(band, null);
+            ok('예약권 취소: 내 권이 아니면(조회 0건) 404 · 미사용 권 409 · 게더링 멤버 403', st3 === 404 && (await run(band, Object.assign({}, fut, { used_date: null })))[0] === 409 && (await run(mem, fut))[0] === 403);
+        }
         globalThis.fetch = realF;
     }
     r = await db(band, 'time_blocks', [['insert', { reason: '[고정팀] 반도', is_recurring: true }]]); ok('팀이 반복 차단 거부', !!r.error);
