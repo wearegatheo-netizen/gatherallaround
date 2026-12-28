@@ -871,8 +871,12 @@ export async function handle(env, body, meta = {}) {
         if (!k) return [404, { ok: false, error: 'not_found', message: '예약권을 찾지 못했습니다.' }];
         if (!k.used_date) return [409, { ok: false, error: 'not_used', message: '아직 쓰지 않은 예약권입니다.' }];
         if (String(k.used_date) <= kstToday()) return [409, { ok: false, error: 'late', message: '예약 취소는 사용일 전날까지 할 수 있습니다.' }];
-        // 권을 먼저 되돌린다(그 사용 기록일 때만) → 차단 삭제. 순서가 반대면 차단만 지워지고 권은 「사용」으로 남을 수 있다.
-        const w = await sbFetch(env, `band_tickets?id=eq.${enc(id)}&used_date=eq.${enc(k.used_date)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ used_date: null, used_start: null, used_end: null, used_at: null, block_id: null }) });
+        if (!k.block_id) return [409, { ok: false, error: 'changed', message: '이미 취소된 예약입니다.' }];
+        // 사용일 7일 전까지 취소 = 권이 미사용으로 돌아옴 / 그 뒤 취소 = 시간만 풀리고 권은 사용 처리(used_date 남기고 block_id 만 비움)
+        const daysLeft = Math.round((Date.parse(String(k.used_date) + 'T00:00:00Z') - Date.parse(kstToday() + 'T00:00:00Z')) / 86400000);
+        const refund = daysLeft >= 7;
+        // 권을 먼저 고친다(그 사용 기록일 때만) → 차단 삭제. 순서가 반대면 차단만 지워지고 권은 그대로 남을 수 있다.
+        const w = await sbFetch(env, `band_tickets?id=eq.${enc(id)}&used_date=eq.${enc(k.used_date)}&block_id=eq.${enc(k.block_id)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(refund ? { used_date: null, used_start: null, used_end: null, used_at: null, block_id: null } : { block_id: null }) });
         const done = w.ok ? ((await w.json().catch(() => [])) || []) : [];
         if (!done.length) return [409, { ok: false, error: 'changed', message: '이미 처리된 예약권입니다. 새로고침 후 확인해주세요.' }];
         if (k.block_id) await sbFetch(env, `time_blocks?id=eq.${enc(k.block_id)}`, { method: 'DELETE' }).catch(() => {});
@@ -880,9 +884,9 @@ export async function handle(env, body, meta = {}) {
         if (origin) {
             const [, mm, dd] = String(k.used_date).split('-');
             const team = String((a.p && (a.p.band_name_kr || a.p.name)) || '').slice(0, 30);
-            await fetch(`${origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '🎟️ 고정팀 예약권 취소', body: `${team} · ${Number(mm)}/${Number(dd)} ${k.used_start}~${k.used_end}`, roles: ['운영 총괄'] }) }).catch(() => {});
+            await fetch(`${origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '🎟️ 고정팀 예약권 취소', body: `${team} · ${Number(mm)}/${Number(dd)} ${k.used_start}~${k.used_end}${refund ? ' · 예약권 반환' : ' · 예약권 사용 처리'}`, roles: ['운영 총괄'] }) }).catch(() => {});
         }
-        return [200, { ok: true }];
+        return [200, { ok: true, refund }];
     }
     if (action === 'space_info' || action === 'space_info_save') {
         const okRead = actors.some(x => x.member || x.sup);

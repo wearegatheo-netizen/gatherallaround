@@ -171,10 +171,14 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
         { // 예약권 취소(팀): 본인 권·사용일 전날까지 → 권 되돌림 + 차단 삭제 + 푸시
             const TK = '11111111-1111-4111-8111-111111111111';
             const run = (ids, row) => { log = []; canned = { 'band_tickets': row ? [row] : [] }; return handle(env, { action: 'band_ticket_cancel', ticket_id: TK, ...ids }, { origin: 'https://site.test' }); };
-            const fut = { id: TK, profile_id: 'x', hours: 2, used_date: future(5), used_start: '14:00', used_end: '16:00', block_id: '22222222-2222-4222-8222-222222222222' };
+            const fut = { id: TK, profile_id: 'x', hours: 2, used_date: future(10), used_start: '14:00', used_end: '16:00', block_id: '22222222-2222-4222-8222-222222222222' };
             let [st1, c1] = await run(band, fut);
             const patched = log.find(l => l.method === 'PATCH' && /^band_tickets/.test(l.path)), del = log.find(l => l.method === 'DELETE' && /^time_blocks\?id=eq\.22222222/.test(l.path));
             ok('예약권 취소: 권을 미사용으로(그 사용 기록일 때만) + 차단 삭제 + 운영 총괄 푸시', st1 === 200 && c1.ok && !!patched && /used_date=eq\./.test(patched.path) && patched.body.used_date === null && !!del && sentB.some(x => x.title === '🎟️ 고정팀 예약권 취소' && /14:00~16:00/.test(x.body)), JSON.stringify([st1, c1, !!patched, !!del]));
+            let [st1b, c1b] = await run(band, Object.assign({}, fut, { used_date: future(6) }));
+            const p1b = log.find(l => l.method === 'PATCH' && /^band_tickets/.test(l.path));
+            ok('예약권 취소: 7일 안 남으면 차단만 풀고 권은 사용 처리(used_date 유지)', st1b === 200 && c1b.refund === false && c1.refund === true && !!p1b && !('used_date' in p1b.body) && p1b.body.block_id === null && log.some(l => l.method === 'DELETE' && /^time_blocks/.test(l.path)), JSON.stringify([st1b, c1b, p1b && p1b.body]));
+            ok('예약권 취소: 이미 취소(사용 처리)된 권은 409', (await run(band, Object.assign({}, fut, { block_id: null })))[0] === 409);
             let [st2, c2] = await run(band, Object.assign({}, fut, { used_date: future(0) }));
             ok('예약권 취소: 사용일 당일·지난 날은 거절', st2 === 409 && c2.error === 'late' && !log.some(l => l.method === 'PATCH'));
             let [st3, c3] = await run(band, null);
