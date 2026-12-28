@@ -543,7 +543,7 @@
             const closed = communityIsClosed(m);
             const isFree = communityIsFreeMeeting(m.fee);
             const cnt = state.communityApplicationCounts[m.id] || 0;
-            const chips = (closed ? '<span class="cm-chip closed">마감</span>' : '<span class="cm-chip ok">모집중</span>') + (!closed && isFree ? ' <span class="cm-chip free">무료</span>' : '');
+            const chips = (closed ? '<span class="cm-chip closed">마감</span>' : '<span class="cm-chip ok">모집중</span>') + (!closed && _cmUrgent(m) ? ' <span class="cm-chip warn">마감 임박</span>' : '') + (!closed && isFree ? ' <span class="cm-chip free">무료</span>' : '');
             const people = m.capacity ? (COMMUNITY_SHOW_APPLICANT_COUNT ? `<b>${cnt}</b>/${m.capacity}명` : `정원 ${m.capacity}명`) : '정원 제한 없음';
             return `<div class="cm-ev${closed ? ' closed' : ''}" role="button" tabindex="0" onclick="renderCommunityDetail('${m.id}')" onkeydown="if(event.key==='Enter'){renderCommunityDetail('${m.id}')}">
                 <div class="bd">
@@ -557,6 +557,76 @@
             </div>`;
         }
 
+        // ── 모임이 적을 때의 목록(2026-12-29, 「1~2개면 비어 보인다」) ──
+        const CM_BIG_MAX = 3;      // 모집 중 모임이 이 수 이하면 타임라인 대신 큰 카드
+        const CM_URGENT_DAYS = 3;  // 신청 마감(없으면 모임일)까지 이 일수 안이면 「마감 임박」
+        function _cmUrgent(m) {
+            const d = m.application_deadline || m.meeting_date;
+            if (!d) return false;
+            const n = _cmDaysFromToday(d);
+            return n >= 0 && n <= CM_URGENT_DAYS;
+        }
+        // 설명(서식 HTML·옛 평문)에서 글자만 — 큰 카드의 두 줄 소개
+        function _cmExcerpt(m, max = 110) {
+            const raw = String(m.description || '');
+            if (!raw) return '';
+            const t = raw.replace(/<(br|\/p|\/div|\/li|\/h[1-6])[^>]*>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim();
+            return t.length > max ? t.slice(0, max).trim() + '…' : t;
+        }
+        // 큰 카드: 사진(정방형 원본을 자르지 않게 흐린 배경 위에 통째로) · 칩 · 제목 · 일시/장소 · 소개 두 줄 · 참여비 + [참여 신청하기]
+        function _cmBigCardHTML(m) {
+            const closed = communityIsClosed(m), isFree = communityIsFreeMeeting(m.fee);
+            const chips = (m.meeting_date ? `<span class="cm-chip d">${_cmDday(m.meeting_date)}</span>` : '<span class="cm-chip d">상시 모집</span>')
+                + (closed ? '<span class="cm-chip closed">마감</span>' : '<span class="cm-chip ok">모집중</span>')
+                + (!closed && _cmUrgent(m) ? '<span class="cm-chip warn">마감 임박</span>' : '') + (!closed && isFree ? '<span class="cm-chip free">무료</span>' : '');
+            const when = m.meeting_date ? `${_cmDateLong(m.meeting_date)}${m.meeting_time ? ' · ' + escapeHtml(m.meeting_time) : ''}` : '일정 협의';
+            const ex = _cmExcerpt(m);
+            const fee = _cmFeeLabel(m);
+            const open = `renderCommunityDetail('${m.id}')`;
+            const cover = m.cover_image_url
+                ? `<i class="bg" style="background-image:url('${escapeHtml(m.cover_image_url).replace(/'/g, '%27')}')"></i><img src="${escapeHtml(m.cover_image_url)}" alt="${escapeHtml(m.title)}" loading="lazy" onerror="this.parentNode.classList.add('noimg');this.remove()">`
+                : '';
+            return `<article class="cm-big${closed ? ' closed' : ''}" data-id="${m.id}">
+                <div class="cm-big-cover${m.cover_image_url ? '' : ' noimg'}" role="button" tabindex="0" onclick="${open}" onkeydown="if(event.key==='Enter'){${open}}">${cover}<span class="ph" aria-hidden="true">${escapeHtml((m.title || '모')[0])}</span></div>
+                <div class="cm-big-bd">
+                    <div class="cm-big-chips">${chips}</div>
+                    <h3 class="cm-big-tt" role="button" tabindex="0" onclick="${open}" onkeydown="if(event.key==='Enter'){${open}}">${escapeHtml(m.title)}</h3>
+                    <div class="cm-big-when">${when}</div>
+                    ${m.location ? `<div class="cm-big-mt">${_CM_ICON.pin} ${escapeHtml(m.location)}</div>` : ''}
+                    ${ex ? `<p class="cm-big-ex">${escapeHtml(ex)}</p>` : ''}
+                    <div class="cm-big-ft">
+                        <div class="fee"><small>${escapeHtml(m.organizer_name || '')} 모임장${m.capacity ? ` · 정원 ${m.capacity}명` : ''}</small><b>${fee || '참여비 문의'}</b></div>
+                        <div class="gaa-btn-row"><button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="${open}">자세히</button>${closed
+                            ? '<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" disabled>모집 마감</button>'
+                            : `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" onclick="cmListApply('${m.id}')">참여 신청하기</button>`}</div>
+                    </div>
+                </div>
+            </article>`;
+        }
+        // 목록에서 바로 신청: 상세를 연 뒤 신청 시트까지
+        async function cmListApply(id) {
+            await renderCommunityDetail(id);
+            if (state.communityCurrentId === id && state.communityApplyFormHTML) cmApplySheetOpen();
+        }
+        // 「지난 모임」 가로 줄 — 모집 중 탭 아래에서 그동안 열린 모임을 사진으로
+        function _cmPastStripHTML(past) {
+            if (!past.length) return '';
+            return `<section class="cm-past"><div class="cm-past-head"><h3>지난 모임 <b>${past.length}</b></h3><button type="button" class="gt-link" onclick="communitySetTab('past')">전체 보기 ›</button></div>
+                <div class="cm-past-row">${past.slice(0, 10).map(m => `<div class="cm-past-it" role="button" tabindex="0" onclick="renderCommunityDetail('${m.id}')" onkeydown="if(event.key==='Enter'){renderCommunityDetail('${m.id}')}">
+                    <div class="th">${_cmCoverImg(m)}</div><b>${escapeHtml(m.title)}</b><small>${_cmDateShort(m.meeting_date)}</small></div>`).join('')}</div></section>`;
+        }
+        // 요약 줄 앞머리: 이번 주 모임이 없으면 「0개」 대신 가장 가까운 모임 기준으로
+        function cmSubLead(weekCnt, current) {
+            if (weekCnt > 0) return `이번 주 모임 ${weekCnt}개 · `;
+            const next = current.find(m => m.meeting_date && !communityIsClosed(m)) || current.find(m => m.meeting_date);
+            if (next) return `다음 모임 ${_cmDday(next.meeting_date)} · `;
+            const open = current.filter(m => !m.meeting_date).length;
+            return open ? `상시 모집 ${open}개 · ` : '';
+        }
+        function _cmHostCtaHTML() {
+            return `<section class="cm-host-cta"><div><b>이 공간에서 모임을 열어 보세요</b><span>합주·클래스·감상회 무엇이든, 누구나 만들 수 있어요.</span></div>
+                <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="communityToggleCreate()">모임 만들기</button></section>`;
+        }
         function renderCommunityList() {
             if (state.communityTab === 'test') { renderCommunityTestHome(); return; }
             const el = document.getElementById('communityContent');
@@ -573,7 +643,7 @@
             // 알약 탭 + 한 줄 요약 (모임 생성 중에는 숨김). [신청 조회]는 앱 바, [모임 만들기]는 떠 있는 버튼(.cm-fab)
             if (!state.communityCreateOpen) {
                 const weekCnt = currentMeetings.filter(m => m.meeting_date && _cmDaysFromToday(m.meeting_date) < 7).length;
-                html += sectionPromoHTML('community') + communitySegHTML(tab) + `<div class="cm-subline"><span>${tab === 'current' ? `이번 주 모임 ${weekCnt}개 · ` : ''}<span id="communityVisitorCount">오늘 ${state.communityTodayVisits}명 방문</span></span><span>${tab === 'current' ? '날짜순' : '최근순'}</span></div>`;
+                html += sectionPromoHTML('community') + communitySegHTML(tab) + `<div class="cm-subline"><span>${tab === 'current' ? cmSubLead(weekCnt, currentMeetings) : ''}<span id="communityVisitorCount">오늘 ${state.communityTodayVisits}명 방문</span></span><span>${tab === 'current' ? '날짜순' : '최근순'}</span></div>`;
             }
 
             // Create form — Google Forms 스타일
@@ -708,7 +778,9 @@
             if (state.communityCreateOpen) {
                 // hide existing meetings while creating
             } else if (paged.items.length === 0) {
-                html += `<div class="cm-empty">${tab === 'current' ? '현재 모집 중인 모임이 없어요.' : '지난 모임이 없어요.'}</div>`;
+                html += `<div class="cm-empty${tab === 'current' && pastMeetings.length ? ' slim' : ''}">${tab === 'current' ? '지금 모집 중인 모임이 없어요. 곧 새 모임이 올라와요.' : '지난 모임이 없어요.'}</div>`;
+            } else if (tab === 'current' && currentMeetings.length <= CM_BIG_MAX) {
+                html += `<div class="cm-bigs n${currentMeetings.length}">${currentMeetings.map(_cmBigCardHTML).join('')}</div>`;
             } else {
                 const groups = [];
                 paged.items.forEach(m => { const k = m.meeting_date || ''; let g = groups.find(x => x.k === k); if (!g) { g = { k, items: [] }; groups.push(g); } g.items.push(m); });
@@ -721,6 +793,7 @@
                 }).join('') + `</div>`;
                 html += pagerHTML('commList', paged.page, paged.totalPages, paged.total);
             }
+            if (!state.communityCreateOpen && tab === 'current') html += _cmPastStripHTML(pastMeetings) + _cmHostCtaHTML();
             if (!state.communityCreateOpen) html += `<button type="button" class="cm-fab" onclick="communityToggleCreate()">${_CM_ICON.plus} 모임 만들기</button>`;
 
             el.innerHTML = html;

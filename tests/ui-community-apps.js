@@ -50,9 +50,23 @@ const FAKE_SB = `(function(){ window.__sbCalls=[]; const T=window.__T={community
 
   // 1. 목록·상세: 인원 수와 요약만
   chk('목록: 신청 수는 app_counts', api.some(a => a.action === 'app_counts' && a.meeting_ids.includes(CM)) && (await sb()).length === 0);
+  // 모임이 3개 이하면 큰 카드(2026-12-29) — 사진·소개 두 줄·[참여 신청하기], 아래에 「모임 열기」 안내
+  await p.waitForSelector('#communityContent .cm-big', { timeout: 5000 }).catch(() => {});
+  const big = await p.evaluate(() => { const c = [...document.querySelectorAll('#communityContent .cm-big')]; const open = c.find(e => /상시 모집/.test(e.querySelector('.cm-big-chips').textContent));
+    return { n: c.length, tl: document.querySelectorAll('#communityContent .cm-ev').length, apply: c.filter(e => /참여 신청하기/.test(e.textContent)).length, ex: c[1].querySelector('.cm-big-ex')?.textContent || '', openWhen: open ? open.querySelector('.cm-big-when').textContent : '', cta: !!document.querySelector('#communityContent .cm-host-cta'), sub: document.querySelector('#communityContent .cm-subline').textContent, bad: /undefined|null|NaN/.test(document.querySelector('#communityContent .cm-bigs').textContent) }; });
+  chk('목록(3개 이하): 큰 카드 3장 · 타임라인 없음 · [참여 신청하기] · 소개는 태그 없는 글자 · 상시 모집은 「일정 협의」 · 모임 열기 안내', big.n === 3 && big.tl === 0 && big.apply === 3 && big.ex.includes('잼 세션') && !/[<>]/.test(big.ex) && big.openWhen === '일정 협의' && big.cta && !big.bad, JSON.stringify(big).slice(0, 300));
+  chk('요약 줄: 이번 주 모임이 없으면 「0개」 대신 「다음 모임 D-n」', /다음 모임 D-\d+ · /.test(big.sub) && !/모임 0개/.test(big.sub), big.sub);
+  chk('마감 임박: 신청 마감(없으면 모임일)이 3일 안이면 true, 지났거나 멀면 false, 날짜 없으면 false', await p.evaluate(() => { const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA'); }; return _cmUrgent({ meeting_date: d(2) }) && _cmUrgent({ meeting_date: d(20), application_deadline: d(0) }) && !_cmUrgent({ meeting_date: d(10) }) && !_cmUrgent({ meeting_date: d(2), application_deadline: d(-1) }) && !_cmUrgent({}); }));
+  await p.evaluate(() => cmListApply('c1111111-1111-4111-8111-111111111111')); await p.waitForTimeout(900);
+  chk('큰 카드 [참여 신청하기]: 상세를 열고 신청 시트까지', await p.evaluate(() => !!document.getElementById('cmApplySheet') && state.communityCurrentId === 'c1111111-1111-4111-8111-111111111111'));
+  await p.evaluate(() => { cmApplySheetClose(); state.communityMeetings.push({ id: 'c9999999-9999-4999-8999-999999999999', title: '지난 감상회', meeting_date: '2026-10-10', meeting_time: '19:00 ~ 21:00', organizer_name: '최모임', fee: '무료', status: 'active' }); renderCommunityList(); });
+  await p.waitForTimeout(300);
+  chk('지난 모임 줄: 모집 중 탭 아래에 사진 줄 + [전체 보기]', await p.evaluate(() => { const s = document.querySelector('#communityContent .cm-past'); return !!s && s.querySelectorAll('.cm-past-it').length === 1 && /지난 감상회/.test(s.textContent) && /전체 보기/.test(s.textContent); }));
+  // 4개부터는 종전 타임라인
+  await p.evaluate(() => { state.communityMeetings.push({ id: 'c8888888-8888-4888-8888-888888888888', title: '네 번째 모임', meeting_date: '2026-12-05', meeting_time: '15:00 ~ 17:00', organizer_name: '정모임', fee: '무료', status: 'active' }); renderCommunityList(); });
   await p.waitForSelector('#communityContent .cm-ev', { timeout: 5000 }).catch(() => {});
   const th = await p.evaluate(() => [...document.querySelectorAll('#communityContent .cm-ev')].map(ev => { const r = ev.querySelector('.th').getBoundingClientRect(), b = ev.querySelector('.bd').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), bd: Math.round(b.height) }; }));
-  chk('목록: 썸네일은 카드마다 같은 크기의 정방형(글 높이와 무관)', th.length === 3 && th.every(t => t.w === th[0].w && t.h === t.w && t.w >= 88) && th[0].bd !== th[1].bd, JSON.stringify(th));
+  chk('목록: 썸네일은 카드마다 같은 크기의 정방형(글 높이와 무관)', th.length === 4 && th.every(t => t.w === th[0].w && t.h === t.w && t.w >= 88) && th[0].bd !== th[1].bd, JSON.stringify(th));
   // 상시 모집(날짜·시간 없는 모임)
   chk('목록: 날짜 없는 모임은 맨 뒤 「상시 모집」 묶음 + 카드에 「일정 협의」', await p.evaluate(() => { const g = [...document.querySelectorAll('#communityContent .cm-grp')].pop(); return /상시 모집/.test(g.querySelector('.cm-day').textContent) && /일정 협의/.test(g.querySelector('.cm-ev .time').textContent) && !/undefined|null|NaN/.test(g.textContent); }));
   await p.evaluate(() => renderCommunityDetail('c3333333-3333-4333-8333-333333333333')); await p.waitForTimeout(700);
@@ -75,7 +89,7 @@ const FAKE_SB = `(function(){ window.__sbCalls=[]; const T=window.__T={community
     const card = [...document.querySelectorAll('#communityContent .cm-ev')].find(e => /기타 소모임 상시 모집/.test(e.textContent)); return { ok, blk, toast: document.getElementById('auto-toast')?.textContent || '', ph: null }; });
   chk('만들기: 정원을 비워도 등록(상시 모집 — 시간표 차단 없음)', nc.ok && !nc.blk && !/정원/.test(nc.toast), JSON.stringify(nc));
   await p.evaluate(() => { state.communityCreateOpen = false; renderCommunityList(); }); await p.waitForTimeout(500);
-  chk('목록: 정원 없는 모임은 「정원 제한 없음」', await p.evaluate(() => /정원 제한 없음/.test([...document.querySelectorAll('#communityContent .cm-ev')].find(e => /어쿠스틱 잼/.test(e.textContent)).textContent)));
+  chk('목록: 정원 없는 모임은 「정원 제한 없음」', await p.evaluate(() => { const m = state.communityMeetings.find(x => /어쿠스틱 잼/.test(x.title)); return /정원 제한 없음/.test(_cmEventCardHTML(m)) && !/정원/.test(_cmBigCardHTML(m)); }));
   await p.evaluate((id) => renderCommunityDetail(id), CM); await p.waitForTimeout(900);
   chk('상세: app_public 만 호출(직접 조회 없음)', api.some(a => a.action === 'app_public') && !api.some(a => a.action === 'app_list') && (await sb()).length === 0);
   chk('상세: 브라우저 상태에 이름·연락처 없음', await p.evaluate(() => !JSON.stringify(state.communityCurrentAppList).includes('010') && !JSON.stringify(state.communityCurrentAppList).includes('박비밀')));
