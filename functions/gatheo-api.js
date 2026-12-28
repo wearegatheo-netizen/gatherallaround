@@ -585,6 +585,19 @@ async function perfNewPush(body, meta) {
     const text = `${String(row.name || '').slice(0, 30)} · ${row.date} ${row.start_time}~${TIMES[endI + 1] || '23:00'}${/관람객 미정/.test(String(row.purpose || '')) ? ' · 관람객 미정' : ''}`;
     await fetch(`${origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '🎭 공간 대관 신청', body: text, roles: ['운영 총괄'] }) });
 }
+// 고정팀이 예약권·대체 합주로 1회 차단을 잡으면 운영 총괄 푸시를 서버가 보낸다(2026-12-29, 「예약권으로 잡아도 알람이 안 온다」 — 대관 접수와 같은 이유로 팀 브라우저에 맡기지 않는다)
+async function bandBlockPush(body, meta) {
+    const origin = String((meta && meta.origin) || ''); if (!origin) return;
+    const ins = (Array.isArray(body.calls) ? body.calls : []).find(c => Array.isArray(c) && c[0] === 'insert'); if (!ins) return;
+    const row = Array.isArray(ins[1]) ? ins[1][0] : ins[1]; if (!row || !row.start_date || row.start_date !== row.end_date) return;
+    const reason = String(row.reason || '');
+    const kind = reason.startsWith('[고정팀 예약]') ? 'ticket' : reason.startsWith('[고정팀 대체]') ? 'sub' : null; if (!kind) return;
+    const team = reason.replace(/^\[[^\]]*\]\s*/, '').slice(0, 30);
+    const endI = TIMES.indexOf(String(row.end_time || '').slice(0, 5));
+    const [, mm, dd] = String(row.start_date).split('-');
+    const text = `${team} · ${Number(mm)}/${Number(dd)} ${row.start_time}~${TIMES[endI + 1] || '23:00'}`;
+    await fetch(`${origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: kind === 'ticket' ? '🎟️ 고정팀 예약권 사용' : '🔁 고정팀 대체 합주', body: text, roles: ['운영 총괄'] }) });
+}
 export async function handle(env, body, meta = {}) {
     const action = String(body.action || '');
     if (action === 'ping') return [200, { ok: true }];
@@ -935,6 +948,7 @@ export async function handle(env, body, meta = {}) {
         // 새 공간 대관 접수 → 운영 총괄 푸시를 **서버가** 보낸다(2026-12-09). 종전엔 접수한 방문자의 브라우저가 /notify-admins 를 불렀는데,
         // 방문자 쪽(인앱 브라우저·광고 차단 등)에서 그 요청이 안 나가면 알림이 통째로 빠졌다. 접수 저장과 같은 요청 안에서 보내면 빠질 수 없다.
         if (body.table === 'performance_bookings' && out && !out.error && out.data) await perfNewPush(body, meta).catch(() => {});
+        if (body.table === 'time_blocks' && out && !out.error && out.data) await bandBlockPush(body, meta).catch(() => {});
         return [200, out];
     }
     return [400, { ok: false, error: 'bad_action', message: '지원하지 않는 요청입니다.' }];

@@ -160,6 +160,16 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     r = await db(sup, 'time_blocks', [['insert', { reason: 'x' }]]); ok('운영 총괄 차단', !r.error);
     r = await db({ session: await sess(ADMIN_KID) }, 'time_blocks', [['delete'], ['in', 'id', ['a', 'b']]]); ok('백스톱 관리자', !r.error);
     r = await db(band, 'time_blocks', [['insert', { reason: '[고정팀 대체] 반도', is_recurring: false, start_date: 'x' }], ['select', 'id'], ['single']]); ok('팀 대체 합주 차단', !r.error);
+    { // 예약권·대체 합주로 잡으면 서버가 운영 총괄 푸시(2026-12-29)
+        const realF = globalThis.fetch; const sentB = [];
+        globalThis.fetch = async (url, opts = {}) => { if (String(url) === 'https://site.test/notify-admins') { sentB.push(JSON.parse(opts.body)); return new Response('{"ok":true}', { status: 200 }); } return realF(url, opts); };
+        const blk = (reason, extra = {}) => handle(env, { action: 'db', table: 'time_blocks', calls: [['insert', Object.assign({ reason, day_of_week: 2, start_time: '14:00', end_time: '15:00', start_date: '2027-01-05', end_date: '2027-01-05' }, extra)], ['select', 'id'], ['single']], ...band }, { origin: 'https://site.test' });
+        const [, t1] = await blk('[고정팀 예약] 반도');
+        ok('예약권 사용: 서버가 운영 총괄 푸시(팀 · 날짜 · 시간)', !t1.error && sentB.length === 1 && sentB[0].title === '🎟️ 고정팀 예약권 사용' && sentB[0].body === '반도 · 1/5 14:00~16:00' && sentB[0].roles[0] === '운영 총괄', JSON.stringify([t1.error, sentB]));
+        await blk('[고정팀 대체] 반도');
+        ok('대체 합주: 서버가 운영 총괄 푸시', sentB.length === 2 && sentB[1].title === '🔁 고정팀 대체 합주');
+        globalThis.fetch = realF;
+    }
     r = await db(band, 'time_blocks', [['insert', { reason: '[고정팀] 반도', is_recurring: true }]]); ok('팀이 반복 차단 거부', !!r.error);
     r = await db(band, 'time_blocks', [['update', { skip_dates: ['2026-12-01'] }], ['eq', 'id', 'b1']]); ok('팀 건너뛰는 날 갱신', !r.error);
     r = await db(band, 'time_blocks', [['update', { end_date: '2026-01-01' }], ['eq', 'id', 'b1']]); ok('팀이 차단 종료 거부', !!r.error);

@@ -298,9 +298,12 @@
         ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in', 'not', 'order', 'limit', 'range', 'select', 'single', 'maybeSingle'].forEach(m => {
             GwBuilder.prototype[m] = function (...a) { this.calls.push([m, ...a]); return this; };
         });
+        // 지금 이 클라이언트의 쓰기가 서버(/gatheo-api)를 거치는가 — 서버가 대신 보내는 푸시를 화면이 또 보내지 않게(2026-12-29)
+        function _gwActive() { return !_gwDown && !!(supabaseClient && supabaseClient.__gwOn); }
         function _gwInstall(client) {
             if (!client || client._gwInstalled) return;
             client._gwInstalled = true;
+            client.__gwOn = true;
             const orig = client.from.bind(client);
             client.from = (table) => {
                 const real = orig(table);

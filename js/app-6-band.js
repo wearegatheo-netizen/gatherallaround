@@ -1758,7 +1758,8 @@
                 else await supabaseClient.from('band_tickets').update({ block_id: blockId }).eq('id', k.id);
                 gtSheetClose();
                 showToast(`${_bandMDW(date)} ${_bandRangeText(startT, endExcl)} 예약권으로 잡았습니다.`);
-                try { Promise.resolve(sendAdminPush('🎟️ 고정팀 예약권 사용', `${p.band_name_kr || p.name || ''} · ${_bandMDW(date)} ${_bandRangeText(startT, endExcl)}`)).catch(() => {}); } catch (_) {}
+                // 운영 총괄 푸시는 서버(/gatheo-api 가 차단을 넣을 때)가 보낸다 — 서버를 안 거치는 환경에서만 화면이 직접
+                if (!_gwActive()) try { Promise.resolve(sendAdminPush('🎟️ 고정팀 예약권 사용', `${p.band_name_kr || p.name || ''} · ${_bandMDW(date)} ${_bandRangeText(startT, endExcl)}`)).catch(() => {}); } catch (_) {}
                 await renderBandSlotSection(p);
             } catch (e) { console.error('ticket use:', e); showToast('저장하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
             finally { bandTicketPick._busy = false; }
@@ -1872,7 +1873,7 @@
                     reason: _bandSubReason(p), start_date: date, end_date: date, band_claim_id: c.id, skip_dates: [] });
                 if (skipId) await supabaseClient.from('band_skips').update({ substitute_block_id: blockId }).eq('id', skipId);
                 await _bandBlockSkipDates(c.block_id, skipDate, true);
-                sendAdminPush('🔁 고정팀 대체 합주 요청', `${p.band_name_kr || p.name || ''} · ${_bandMDW(skipDate)} ${_bandRangeText(c.start_time, c.end_time)} 건너뜀 → ${_bandMDW(date)} ${_bandRangeText(startT, endExcl)}`).catch(() => {});
+                if (!_gwActive()) sendAdminPush('🔁 고정팀 대체 합주 요청', `${p.band_name_kr || p.name || ''} · ${_bandMDW(skipDate)} ${_bandRangeText(c.start_time, c.end_time)} 건너뜀 → ${_bandMDW(date)} ${_bandRangeText(startT, endExcl)}`).catch(() => {});
                 gtSheetClose();
                 showToast(`${_bandMDW(skipDate)} 대신 ${_bandMDW(date)} ${_bandRangeText(startT, endExcl)} 로 대체 합주를 잡았습니다.`);
                 await renderBandSlotSection(p); renderBandCycleNotice(p);
