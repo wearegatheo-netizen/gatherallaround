@@ -197,6 +197,55 @@
             </div>`;
         }
 
+        // ── 공연이 적을 때(2026-12-31, 커뮤니티 목록과 같은 생각): 다가오는 공연이 SX_BIG_MAX 개 이하면 포스터 격자 대신 큰 카드,
+        //    아래에 지난 공연 가로 줄·호스트 안내를 붙여 화면이 비어 보이지 않게 한다(검색 중·지난 공연 탭은 종전 격자)
+        const SX_BIG_MAX = 2;
+        function _sxDdayAny(iso) { // 큰 카드는 멀어도 D-day 를 보여 준다
+            const d = new Date(iso); if (isNaN(d)) return '';
+            const t = new Date(); t.setHours(0, 0, 0, 0); const day = new Date(d); day.setHours(0, 0, 0, 0);
+            const diff = Math.round((day - t) / 86400e3);
+            return diff < 0 ? '' : diff === 0 ? '오늘 공연' : `D-${diff}`;
+        }
+        function _sxExcerpt(ev, max = 90) {
+            const raw = String(ev.description || ''); if (!raw) return '';
+            const t = raw.replace(/<(br|\/p|\/div|\/li|\/h[1-6])[^>]*>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim();
+            return t.length > max ? t.slice(0, max).trim() + '…' : t;
+        }
+        function showsListBook(id) { _showsState.autoBook = id; showShowsSection([id]); } // 상세를 열고 예매 시트까지
+        function _showBigCardHTML(ev) {
+            const seat = _seatInfo(ev), dday = _sxDdayAny(ev.starts_at), ex = _sxExcerpt(ev);
+            const priceStr = ev.price > 0 ? `₩${Number(ev.price).toLocaleString()}` : '무료';
+            const id = jsStr(ev.id), go = `showShowsSection(['${id}'])`;
+            const poster = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="" loading="lazy">` : '<span class="ph">🎸</span>';
+            const cta = seat.bookable
+                ? `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" onclick="showsListBook('${id}')">예매하기</button>`
+                : `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" disabled>${seat.opensAt ? `${_showDateStr(seat.opensAt)} 오픈` : seat.label}</button>`;
+            return `<article class="show-card sx-big${seat.cls === 'closed' ? ' closed' : ''}">
+                <div class="sx-big-top" role="button" tabindex="0" onclick="${go}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${go}}">
+                    <div class="sx-big-poster${ev.poster_url ? '' : ' noimg'}">${poster}</div>
+                    <div class="sx-big-bd">
+                        <div class="cm-big-chips">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}${ev.price > 0 ? '' : _sxChip('무료', 'ok')}</div>
+                        <h3 class="sx-big-tt show-card-title">${escapeHtml(ev.title)}</h3>
+                        <div class="sx-big-when">${_showDateLong(ev.starts_at)}</div>
+                        <div class="sx-big-mt"><b>${escapeHtml(ev.host_name || '')}</b>${ev.host_name && ev.venue ? ' · ' : ''}${escapeHtml(ev.venue || '')}</div>
+                        ${ex ? `<p class="sx-big-ex">${escapeHtml(ex)}</p>` : ''}
+                    </div>
+                </div>
+                <div class="sx-big-ft"><div class="fee"><small>${ev.price > 0 ? '1매' : '참가비'}</small><b>${priceStr}</b></div>
+                    <div class="gaa-btn-row"><button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="${go}">자세히</button>${cta}</div></div>
+            </article>`;
+        }
+        function _showsPastStripHTML(past) {
+            if (!past.length) return '';
+            return `<section class="cm-past sx-past"><div class="cm-past-head"><h3>지난 공연 <b>${past.length}</b></h3><button type="button" class="gt-link" onclick="_showsState.listTab='past';_renderShowsTabs();_renderShowsListBody()">전체 보기 ›</button></div>
+                <div class="cm-past-row">${past.slice(0, 10).map(ev => { const go = `showShowsSection(['${jsStr(ev.id)}'])`; return `<div class="cm-past-it" role="button" tabindex="0" onclick="${go}" onkeydown="if(event.key==='Enter'){${go}}">
+                    <div class="th">${ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="" loading="lazy">` : '<div class="ph">🎸</div>'}</div><b>${escapeHtml(ev.title)}</b><small>${_showDateStr(ev.starts_at).split(' ')[0]}</small></div>`; }).join('')}</div></section>`;
+        }
+        function _showsHostCtaHTML() {
+            return `<section class="cm-host-cta sx-host-cta"><div><b>이 공간에서 공연을 열어 보세요</b><span>호스트 센터에서 공연을 등록하고 예매·입장 확인까지 한 번에 할 수 있어요.</span></div>
+                <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="showHostSection()">공연 등록하기</button></section>`;
+        }
+
         async function renderShowsList() {
             const c = document.getElementById('shows-container');
             c.innerHTML = '<div style="text-align:center;padding:40px;color:var(--wds-gray-500)">공연을 불러오는 중…</div>';
@@ -228,7 +277,8 @@
             const sub = document.getElementById('showsSubCount');
             if (sub) {
                 const nBook = _showsState.events.filter(ev => _seatInfo(ev).bookable).length;
-                sub.textContent = cur === 'upcoming' ? (nUp ? `다가오는 공연 ${nUp}개 · 예매 가능 ${nBook}개` : '예정된 공연이 없어요') : `지난 공연 ${nPast}개`;
+                const next = _showsState.events.find(ev => new Date(ev.starts_at) > now), nd = next ? _sxDdayAny(next.starts_at) : '';
+                sub.textContent = cur === 'upcoming' ? (nUp ? (nUp <= SX_BIG_MAX && nd ? `다음 공연 ${nd} · 예매 가능 ${nBook}개` : `다가오는 공연 ${nUp}개 · 예매 가능 ${nBook}개`) : (nPast ? `지난 공연 ${nPast}개 다시 보기` : '예정된 공연이 없어요')) : `지난 공연 ${nPast}개`;
             }
         }
 
@@ -242,6 +292,12 @@
             const tab = _showsState.listTab || 'upcoming';
             let list = _showsState.events.filter(ev => (tab === 'past') === (new Date(ev.starts_at) <= now) && match(ev));
             if (tab === 'past') list = list.slice().reverse(); // 최근에 끝난 공연부터
+            // 다가오는 탭(검색 중 아님)의 아래쪽: 지난 공연 줄 + 호스트 안내
+            const tail = (tab !== 'past' && !q) ? _showsPastStripHTML(_showsState.events.filter(ev => new Date(ev.starts_at) <= now).reverse()) + _showsHostCtaHTML() : '';
+            if (!list.length && tail && _showsState.events.some(ev => new Date(ev.starts_at) <= now)) {
+                el.innerHTML = `<div class="cm-empty slim"><b>지금 예정된 공연은 없어요</b><span>새 공연이 열리면 여기에 올라와요. 아래에서 지난 공연을 볼 수 있어요.</span></div>${tail}`;
+                return;
+            }
             if (!list.length) {
                 el.innerHTML = q
                     ? '<div class="cm-empty">검색 결과가 없습니다.</div>'
@@ -251,10 +307,12 @@
                             <div style="font-size:2.2rem;margin-bottom:10px">🎸</div>
                             <div style="font-size:0.92rem;font-weight:700;color:var(--wds-gray-700)">아직 예정된 공연이 없어요</div>
                             <div style="font-size:0.8rem;margin-top:4px">곧 새로운 공연이 올라올 거예요!</div>
-                        </div>`);
+                        </div>${tail}`);
                 return;
             }
-            el.innerHTML = `<div class="show-grid">${list.map(_showCardHTML).join('')}</div>`;
+            el.innerHTML = (tab !== 'past' && !q && list.length <= SX_BIG_MAX
+                ? `<div class="sx-bigs n${list.length}">${list.map(_showBigCardHTML).join('')}</div>`
+                : `<div class="show-grid">${list.map(_showCardHTML).join('')}</div>`) + tail;
         }
 
         // 공연 상세 공유 — 경로형 /show/<id> 를 공유한다. 카카오톡 등은 #해시를 버리고 크롤러가 해시 뒤를 못 보므로,
@@ -396,6 +454,8 @@
             window.scrollTo({ top: 0, behavior: 'instant' });
             if (hasCoords) _renderShowMap(ev);
             _renderShowPosterProjects(ev.id);
+            if (_showsState.autoBook === ev.id) { _showsState.autoBook = null; if (seat.bookable && document.getElementById('bookSheetWrap')) setTimeout(openBookingSheet, 60); } // 목록 큰 카드의 [예매하기]
+            else _showsState.autoBook = null;
         }
         // 포스터 꾸미기 연결(2026-10-20): 이 공연에 연결된 프로젝트(wappen_projects.event_id, anon 읽기)가 있으면 상세 아래에 — 없거나 실패(마이그레이션 전)면 숨긴 채
         async function _renderShowPosterProjects(eventId) {

@@ -132,6 +132,24 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
   s = await p.evaluate(() => document.querySelectorAll('#showsListBody .show-card').length);
   chk('목록 검색: 지우면 현재 탭 전체 복원(3카드)', s === 3, `${s}개`);
 
+  // ── 1c. 공연이 적을 때(2026-12-31): 다가오는 공연 2개 이하면 큰 카드 + 지난 공연 줄 + 호스트 안내
+  s = await p.evaluate(() => { const b = document.getElementById('showsListBody'); return { strip: b.querySelectorAll('.sx-past .cm-past-it').length, cta: !!b.querySelector('.sx-host-cta button'), big: b.querySelectorAll('.sx-big').length }; });
+  chk('목록(3개): 격자 그대로 + 아래에 지난 공연 줄(1) · 호스트 안내', s.big === 0 && s.strip === 1 && s.cta, JSON.stringify(s));
+  s = await p.evaluate((EV3) => { window.__ev3 = _showsState.events.find(e => e.id === EV3); _showsState.events = _showsState.events.filter(e => e.id !== EV3); _renderShowsTabs(); _renderShowsListBody();
+    const b = document.getElementById('showsListBody'); return { big: b.querySelectorAll('.sx-bigs.n2 .sx-big').length, grid: !!b.querySelector('.show-grid'), txt: b.textContent, sub: document.getElementById('showsSubCount').textContent,
+      book: [...b.querySelectorAll('.sx-big .gaa-btn-primary')].map(x => x.textContent.trim()).join('|'), over: document.documentElement.scrollWidth > innerWidth + 1 }; }, EV3);
+  chk('목록(2개): 큰 카드 2장(격자 없음) · 일시·팀·소개·가격 · [예매하기] 2개 · 요약 「다음 공연 D-7」 · 가로 넘침 없음', s.big === 2 && !s.grid && s.txt.includes('한여름 밤의 락') && s.txt.includes('밴드 스컬') && s.txt.includes('신촌 최고의 밴드') && s.txt.includes('₩15,000') && s.book === '예매하기|예매하기' && /다음 공연 D-7/.test(s.sub) && !s.over, JSON.stringify({ ...s, txt: s.txt.slice(0, 60) }));
+  if (process.env.SHOT_DIR) await p.screenshot({ path: require('path').join(process.env.SHOT_DIR, 'shows-big.png'), fullPage: true });
+  await p.click('#showsListBody .sx-big .gaa-btn-primary >> nth=0'); await p.waitForTimeout(700);
+  s = await p.evaluate(() => ({ hash: location.hash, sheet: !!document.querySelector('#bookSheetWrap.on') || (document.getElementById('bookSheetWrap') && !document.getElementById('bookSheetWrap').classList.contains('hidden')) }));
+  chk('큰 카드 [예매하기]: 상세가 열리고 예매 시트까지', /#shows\//.test(s.hash) && s.sheet, JSON.stringify(s));
+  await p.evaluate(() => { closeBookingSheet(); }); await p.goBack(); await p.waitForTimeout(500);
+  s = await p.evaluate(() => { _showsState.events = _showsState.events.filter(e => new Date(e.starts_at) <= new Date()); _renderShowsTabs(); _renderShowsListBody(); const b = document.getElementById('showsListBody'); return { slim: !!b.querySelector('.cm-empty.slim'), strip: b.querySelectorAll('.sx-past .cm-past-it').length, cta: !!b.querySelector('.sx-host-cta'), sub: document.getElementById('showsSubCount').textContent }; });
+  chk('목록(0개·지난 공연 있음): 짧은 안내 + 지난 공연 줄 + 호스트 안내', s.slim && s.strip === 1 && s.cta && /지난 공연 1개/.test(s.sub), JSON.stringify(s));
+  await p.evaluate(() => renderShowsList()); await p.waitForTimeout(500);
+  s = await p.evaluate(() => document.querySelectorAll('#showsListBody .show-grid .show-card').length);
+  chk('목록 다시 불러오기: 3카드 격자 복원', s === 3, `${s}개`);
+
   // ── 2. 상세 진입 (pushState) + 뒤로가기 복귀
   const lenBefore = await p.evaluate(() => history.length);
   await p.click(`#shows-container .show-card >> nth=0`);
