@@ -1247,6 +1247,37 @@
                 `'${(team && team.name) || '우리 팀'}' 팀의 공동호스트로 초대합니다!\n호스트 센터 → [초대 코드 입력]에 ${out.token} 를 넣거나, 아래 링크를 열어주세요. (7일간 유효)`);
         }
 
+        // 공연 소개 기본 틀(2026-12-31) — 지난 공연 소개(수록곡이 새록새록·뭘다좋 등)의 공통 구성: 한 줄 문구·소개 → 공연 안내 → 공연팀 → SET LIST → 관람 안내.
+        // 폼에 이미 적은 일시·장소·가격을 채워 주고, 나머지는 예시 문구(바꿔 쓰는 자리)로 둔다.
+        function evDescTemplateHTML(v = {}) {
+            const e = escapeHtml, d = v.startsAt ? new Date(v.startsAt) : null;
+            const when = d && !isNaN(d) ? `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일(${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]}) ${d.getHours()}시${d.getMinutes() ? ` ${d.getMinutes()}분` : ''}` : '0000년 0월 0일(요일) 00시';
+            const place = [v.venue, v.addr].filter(Boolean).join(' · ') || '공연장 이름 (주소)';
+            const price = v.price === '' || v.price == null ? '사전 예매 00,000원 / 현장 00,000원' : (Number(v.price) > 0 ? `${Number(v.price).toLocaleString()}원` : '무료');
+            return `<h2>${e(v.title || '공연을 한 줄로 소개하는 문구')}</h2>
+<p>어떤 공연인지 두세 줄로 소개해 주세요. (공연의 콘셉트, 이런 분께 추천해요 등)</p>
+<h3>공연 안내</h3>
+<ul><li>일시 : ${e(when)}</li><li>장소 : ${e(place)}</li><li>티켓 : ${e(price)}</li><li>입장 : 공연 00분 전부터</li></ul>
+<h3>공연팀</h3>
+<p><strong>팀 이름</strong> · @인스타그램<br>멤버 : 보컬 OOO, 기타 OOO, 베이스 OOO, 드럼 OOO<br>팀을 한 줄로 소개해 주세요.</p>
+<p><strong>팀 이름</strong> · @인스타그램<br>멤버 : 보컬 OOO, 기타 OOO, 베이스 OOO, 드럼 OOO<br>팀을 한 줄로 소개해 주세요.</p>
+<h3>SET LIST</h3>
+<p><strong>팀 이름 [00:00 - 00:00]</strong><br>가수 - 곡 제목<br>가수 - 곡 제목<br>가수 - 곡 제목</p>
+<p><strong>팀 이름 [00:00 - 00:00]</strong><br>가수 - 곡 제목<br>가수 - 곡 제목<br>가수 - 곡 제목</p>
+<h3>관람 안내</h3>
+<ul><li>스탠딩/좌석 여부, 음료 포함 여부를 적어 주세요.</li><li>주차·반입 금지 물품 등 알아 둘 점을 적어 주세요.</li><li>문의 : @인스타그램</li></ul>`;
+        }
+        function evDescTemplate() {
+            const el = document.getElementById('evDescRte'); if (!el) return;
+            const has = (el.textContent || '').trim().length > 0 || !!el.querySelector('img');
+            if (has && !confirm('이미 적은 소개가 있어요. 그 아래에 기본 틀을 덧붙일까요?')) return;
+            const val = (id) => (document.getElementById(id)?.value || '').trim();
+            const html = evDescTemplateHTML({ title: '', startsAt: val('evStartsAt'), venue: val('evVenue'), addr: val('evVenueAddr'), price: val('evPrice') });
+            el.innerHTML = has ? el.innerHTML + html : html;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            showToast('기본 틀을 넣었어요. 예시 문구를 지우고 채워 주세요.');
+        }
+
         const _EV_STATUS_CHIP = {
             published: ['공개중', '#DCFCE7', '#166534'],
             closed: ['예매 마감', '#FEF3C7', '#92400E'],
@@ -1570,7 +1601,9 @@
                     </div>
                 </div>
                 <div class="perf-form-group">
-                    <label class="perf-form-label">공연 소개 *</label>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><label class="perf-form-label" style="margin:0">공연 소개 *</label>
+                        <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" id="evDescTplBtn" onclick="evDescTemplate()">기본 틀 넣기</button></div>
+                    <div style="font-size:0.74rem;color:var(--wds-gray-500);margin:4px 0 6px;line-height:1.5">[기본 틀 넣기]를 누르면 소개·공연 안내·공연팀·셋리스트·관람 안내 순서의 틀이 들어가요. 위에 적은 일시·장소·가격은 자동으로 채워져요.</div>
                     ${docEditorHTML('evDescRte', renderMarkdown(ev?.description || ''), '라인업, 시간표, 관람 안내 등 — 서식(제목·굵게·목록)을 자유롭게 사용하세요')}
                 </div>
                 <div class="perf-form-group">

@@ -200,6 +200,14 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
   await p.check('.ev-q-row >> nth=0 >> .ev-q-req');
   await p.click('button:has-text("+ 질문 추가")');
   await p.fill('.ev-q-row >> nth=1 >> .ev-q-text', '동행인이 있나요?');
+  { // 공연 소개 기본 틀(2026-12-31)
+    const t = await p.evaluate(() => { const el = document.getElementById('evDescRte'); const before = el.innerHTML; el.innerHTML = '';
+      const set = (id, v) => { const x = document.getElementById(id); if (x) x.value = v; }; const keep = ['evStartsAt', 'evVenue', 'evPrice'].map(id => [id, document.getElementById(id)?.value]);
+      set('evStartsAt', '2099-12-24T19:30'); set('evVenue', '클럽 테스트'); set('evPrice', '15000');
+      evDescTemplate(); const txt = el.textContent, heads = [...el.querySelectorAll('h3')].map(h => h.textContent).join('|'), clean = rteValue('evDescRte');
+      keep.forEach(([id, v]) => set(id, v || '')); el.innerHTML = before; return { btn: !!document.getElementById('evDescTplBtn'), txt, heads, cleanOk: /<h3>/.test(clean) && /<li>/.test(clean) }; });
+    chk('공연 소개 [기본 틀 넣기]: 공연 안내·공연팀·SET LIST·관람 안내 + 폼의 일시·장소·가격 채움 + 저장 살균 뒤에도 제목·목록 유지', t.btn && t.heads === '공연 안내|공연팀|SET LIST|관람 안내' && t.txt.includes('2099년 12월 24일') && t.txt.includes('19시 30분') && t.txt.includes('클럽 테스트') && t.txt.includes('15,000원') && t.cleanOk, JSON.stringify({ heads: t.heads, c: t.cleanOk, x: t.txt.slice(0, 120) }));
+  }
   await p.evaluate(() => {
     document.getElementById('evDescRte').innerHTML = '<h2>라인업</h2><p>밴드A · 밴드B</p>';
     window.__apiQueue.push({ ok: true, event: { id: '11111111-1111-4111-8111-111111111111' } });  // create_event
