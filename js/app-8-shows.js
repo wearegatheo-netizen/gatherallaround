@@ -1316,11 +1316,13 @@
                 </div>`;
             }
             const evCard = (ev) => {
-                const chip = _EV_STATUS_CHIP[ev.status] || _EV_STATUS_CHIP.hidden;
+                // 공연 시작이 지나면 예매는 서버가 이미 막는다 — 화면도 「공개중」 대신 「공연 종료」, 마감/오픈 버튼은 숨김(숨김 공연은 그대로 「숨김」)
+                const ended = new Date(ev.starts_at) <= new Date();
+                const chip = (ended && ev.status !== 'hidden') ? ['공연 종료', 'var(--wds-gray-100)', 'var(--wds-gray-500)'] : (_EV_STATUS_CHIP[ev.status] || _EV_STATUS_CHIP.hidden);
                 const s = ev.stats || { taken: 0, pending: 0, confirmed: 0, checked_in: 0 };
                 const pct = ev.capacity ? Math.min(100, Math.round((s.taken || 0) / ev.capacity * 100)) : 0;
                 const sales = (s.confirmed || 0) * (ev.price || 0);
-                const toggle = ev.status === 'published'
+                const toggle = ended ? '' : ev.status === 'published'
                     ? _hbtn('마감', `hostSetEventStatus('${jsStr(ev.id)}','closed')`, '#92400E', '#F3D9A4')
                     : _hbtn('오픈', `hostSetEventStatus('${jsStr(ev.id)}','published')`, '#166534', '#B7E4C7');
                 const poster = ev.poster_url

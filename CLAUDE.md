@@ -485,6 +485,7 @@
   모집 중이 0개인데 지난 모임이 있으면 빈 안내는 짧게(`.cm-empty.slim`) + 지난 모임 줄. 테스트 `tests/ui-community-apps.js`(35 — 자료가 3개라 큰 카드, 4번째를 넣어 타임라인 검사), 캡처 scratchpad `cm-list-shot.js`(테스트 사본 + `OUT=`; 날짜는 화면 시계 기준으로 만들 것).
 - **공연 목록: 공연이 적을 때(2026-12-31, 「커뮤니티 목록처럼 안 비어 보이게」)**: 다가오는 공연이 `SX_BIG_MAX`(2)개 이하면(검색 중·지난 공연 탭 제외) 포스터 격자 대신 **큰 카드** `.sx-bigs.n<수> > .show-card.sx-big`(`_showBigCardHTML`: 포스터 3:4 왼쪽 · 칩(D-day `_sxDdayAny` — 멀어도 표시 · 좌석 상태 · 무료) · 제목 · `_showDateLong` · 팀·장소 · 소개 세 줄 `_sxExcerpt` · 바닥에 가격 + [자세히][예매하기]=`showsListBook(id)` → `_showsState.autoBook` 을 `renderShowDetail` 끝이 소비해 예매 시트까지; 예매 불가면 비활성 라벨). 3개부터는 종전 격자.
   다가오는 탭 아래(검색 중 아님)에 **지난 공연 가로 줄** `.cm-past.sx-past`(`_showsPastStripHTML`, 최근 10개 포스터, [전체 보기]=지난 공연 탭) + **호스트 안내** `.cm-host-cta.sx-host-cta`([공연 등록하기]=호스트 센터). 요약 줄: 큰 카드일 땐 「다음 공연 D-n · 예매 가능 N개」, 예정 0개·지난 공연 있음이면 「지난 공연 N개 다시 보기」 + 짧은 빈 안내(`.cm-empty.slim`). 예매 마감일 칸이 없어 「마감 임박」 칩은 없다(잔여 10석 이하 칩이 그 역할). 테스트 `tests/ui-shows.js`(57, 캡처 `SHOT_DIR=`).
+- **호스트 센터: 지난 공연 표시(2026-12-31, 「날짜 지난 건 자동 예매 마감 안 돼?」)**: 예매는 공연 시작이 지나면 서버(`event-api` book → 409 `started`)·공개 화면(`_seatInfo` 「공연 종료」)이 이미 막는다. 호스트 카드(`evCard`)만 `events.status` 그대로 「공개중」으로 보였던 것 — 시작이 지난 공연은 칩 「공연 종료」(숨김 공연은 「숨김」 그대로), [마감]/[오픈] 버튼 없음. DB 의 status 는 바꾸지 않는다(자동 변경 작업 없음).
 - 공용 시간표 달력: 대관 달력 렌더러(renderPerfCal/renderPerfMonth/renderPerfWeek/perfWeekSlotClick 등)는
   `_calCtx`{state, ids, minSlots, onChange} 컨텍스트로 구동 — 대관 페이지(`_perfCalCtx`, 최소 3슬롯)와
   커뮤니티 모임 등록 폼(`initCommunityCal`, 최소 1슬롯, 선택 시 cc_date/cc_start_time/cc_end_time 자동 입력)이 공유.
