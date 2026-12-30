@@ -238,6 +238,20 @@
             const wd = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()], h = d.getHours(), m = d.getMinutes();
             return `${d.getMonth() + 1}월 ${d.getDate()}일 (${wd}) ${h < 12 ? '오전' : '오후'} ${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : '시'}`;
         }
+        const _SX_ICON_LINK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>';
+        const _SX_ICON_INSTA = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="0.6" fill="currentColor"/></svg>';
+        function _sxSnsLink(sns) { // 팀 SNS → 알약 링크(인스타그램은 @계정)
+            const raw = String(sns || '').trim(); if (!raw) return '';
+            const url = /^https?:\/\//i.test(raw) ? raw : (raw[0] === '@' ? 'https://instagram.com/' + raw.slice(1) : 'https://' + raw);
+            if (!/^https:\/\/|^http:\/\//i.test(url)) return '';
+            const ig = url.match(/instagram\.com\/([A-Za-z0-9._]+)/i);
+            const label = ig ? '@' + ig[1] : url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+            return `<a class="sx-team-sns" href="${escapeHtml(url)}" target="_blank" rel="noopener">${ig ? _SX_ICON_INSTA : _SX_ICON_LINK}<span>${escapeHtml(label)}</span></a>`;
+        }
+        function _sxTeamHTML(t) { // 공연 상세 「참여 팀」 한 줄
+            const av = t.logo_url ? `<img class="sx-team-av" src="${escapeHtml(t.logo_url)}" alt="" loading="lazy">` : `<span class="cm-av sx-team-av">${escapeHtml(String(t.name || '?').trim()[0] || '?')}</span>`;
+            return `<div class="sx-team sx-host${t.main ? ' main' : ''}">${av}<div class="sx-team-b"><div class="sx-team-n"><b>${escapeHtml(t.name || '')}</b>${t.main ? '<i class="sx-team-tag">주최</i>' : ''}</div>${t.bio ? `<p>${escapeHtml(t.bio).replace(/\n/g, '<br>')}</p>` : ''}${_sxSnsLink(t.sns)}</div></div>`;
+        }
         function _sxSheetReset() { if (typeof sxPosterClose === 'function') sxPosterClose(); document.body.classList.remove('cm-sheet-open'); } // 예매 시트가 열린 채 화면이 바뀌어도 스크롤 잠금이 남지 않게
 
         async function fetchShows() {
@@ -495,7 +509,7 @@
             const remainStr = seat.cls === 'closed' ? seat.label
                 : seat.remaining == null ? (seat.bookable ? '여유' : '-') : (seat.remaining > 0 ? `${seat.remaining}석${capStr ? ` <span class="of">/ ${capStr}</span>` : ''}` : '매진');
             const posterHtml = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="공연 포스터" role="button" tabindex="0" title="크게 보기" onclick="sxPosterOpen(this.src)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();sxPosterOpen(this.src)}">` : '🎸';
-            const hostCard = !!(hostProf && (hostProf.bio || hostProf.sns)); // 주최 팀 카드가 있으면 「주최」 줄은 뺀다(같은 내용 두 번)
+            const hostCard = !!(hostProf && (hostProf.bio || hostProf.sns)) || coTeams.length > 0; // 주최 팀 카드가 있으면 「주최」 줄은 뺀다(같은 내용 두 번)
             const hostLogo = hostProf && hostProf.logo_url ? `<img class="sx-logo" src="${escapeHtml(hostProf.logo_url)}" alt="">` : `<span class="cm-av">${escapeHtml((ev.host_name || '?')[0])}</span>`;
             const hasBio = !!(hostProf && hostProf.bio);
             const venueRow = (ev.venue_address || mapLink)
@@ -529,7 +543,11 @@
                     </div>
                 </div>
                 <div class="cm-lower">`;
-            if (hostProf && (hasBio || snsUrl)) html += `<div class="cm-sec"><h2>주최 팀</h2><div class="sx-host">${hostProf.logo_url ? _teamLogoHTML(hostProf.logo_url, 44) : `<span class="cm-av sx-host-av">${escapeHtml((hostProf.name || ev.host_name || '?')[0])}</span>`}<div style="flex:1;min-width:0"><b>${escapeHtml(hostProf.name || ev.host_name || '')}</b>${coTeams.length ? `<div class="sx-host-co">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</div>` : ''}${hasBio ? `<div>${escapeHtml(hostProf.bio).replace(/\n/g, '<br>')}</div>` : ''}${snsUrl ? `<a href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg> ${escapeHtml(String(hostProf.sns).replace(/^https?:\/\//i, ''))}</a>` : ''}</div></div></div>`;
+            if (hostCard) { // 참여 팀: 주최 팀 + 함께하는 팀(공동 관리팀) 모두 — 팀마다 로고·소개·SNS
+                const teams = [{ name: (hostProf && hostProf.name) || ev.host_name || '', logo_url: hostProf && hostProf.logo_url, bio: hostProf && hostProf.bio, sns: hostProf && hostProf.sns, main: true }]
+                    .concat(coTeams.filter(t => t && t.name && t.host_id !== ev.host_id));
+                html += `<div class="cm-sec" id="showTeamsSec"><h2>${teams.length > 1 ? `참여 팀 <small class="sx-sec-n">${teams.length}</small>` : '주최 팀'}</h2><div class="sx-teams${teams.length > 1 ? ' multi' : ''}">${teams.map(_sxTeamHTML).join('')}</div></div>`;
+            }
             if (hasCoords) html += `<div class="cm-sec" id="showMapSec"><h2>오시는 길</h2><div id="showMap" style="height:200px;border-radius:14px;background:var(--wds-gray-100)"></div>
                 <div class="sx-map-acts"><a class="gaa-btn gaa-btn-xs gaa-btn-secondary" href="${mapLink}" target="_blank" rel="noopener">카카오맵에서 보기</a>${ev.venue_address ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="sxCopyAddress()">주소 복사</button>` : ''}</div></div>`;
             if (descHtml) html += `<div class="cm-sec"><h2>공연 소개</h2><div class="sx-toc" id="showDescToc" hidden></div><div class="cm-desc docs-card-content" id="showDesc">${descHtml}</div></div>`;

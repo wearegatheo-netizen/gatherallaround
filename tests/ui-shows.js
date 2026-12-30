@@ -187,6 +187,21 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
     const g = await p.evaluate(() => { const c = document.getElementById('shows-container'), st = c.querySelector('.sx-stage'), po = c.querySelector('.sx-poster'), w = c.querySelector('.sx-when b');
       return { top: !c.querySelector('.cm-top'), back: !!c.querySelector('.sx-stage-top .sx-glass'), poster: Math.round(po.getBoundingClientRect().height), when: w ? w.textContent : '', emoji: /🎤|🔗/.test(c.textContent), over: document.documentElement.scrollWidth > innerWidth + 1,
         h2: parseFloat(getComputedStyle(c.querySelector('.cm-lower .cm-sec > h2')).fontSize), dh: c.querySelector('.cm-desc h2') ? parseFloat(getComputedStyle(c.querySelector('.cm-desc h2')).fontSize) : 0 }; });
+    const tm = await p.evaluate(async (EV1) => {
+      const one = { n: document.querySelectorAll('#shows-container .sx-team').length, h: (document.querySelector('#showTeamsSec h2') || {}).textContent, tag: !!document.querySelector('.sx-team.main .sx-team-tag'), sns: (document.querySelector('.sx-team-sns') || {}).textContent };
+      const o = supabaseClient.from.bind(supabaseClient), orig = supabaseClient.from;
+      supabaseClient.from = (t) => t === 'event_co_hosts_public' ? { select: () => ({ eq: async () => ({ data: [
+        { event_id: EV1, host_id: 'h2', name: '코드 퍼플', logo_url: null, bio: '보라색 사운드의 4인조', sns: 'https://instagram.com/code.purple' },
+        { event_id: EV1, host_id: 'h3', name: '이름만 팀', logo_url: null } ], error: null }) }) } : o(t);
+      await renderShowDetail(EV1); supabaseClient.from = orig;
+      const c = document.getElementById('shows-container'), rows = [...c.querySelectorAll('.sx-team')];
+      const r = { one, n: rows.length, h: c.querySelector('#showTeamsSec h2').textContent.replace(/\s+/g, ' ').trim(), names: rows.map(x => x.querySelector('b').textContent).join('|'), tags: c.querySelectorAll('.sx-team-tag').length,
+        bio2: /보라색 사운드/.test(rows[1].textContent), sns2: (rows[1].querySelector('.sx-team-sns') || {}).textContent, href2: (rows[1].querySelector('.sx-team-sns') || {}).href, bare: !rows[2].querySelector('p') && !rows[2].querySelector('a'),
+        host: [...c.querySelectorAll('.cm-rows .k')].some(k => k.textContent === '주최'), over: document.documentElement.scrollWidth > innerWidth + 1 };
+      await renderShowDetail(EV1); return r;
+    }, EV1);
+    chk('상세 참여 팀: 주최 팀만이면 「주최 팀」 카드 · 공동 팀이 있으면 「참여 팀 3」 — 팀마다 이름·소개·SNS(@계정), 주최 표식은 한 팀만, 소개 없는 팀은 이름만',
+      tm.one.n === 1 && tm.one.h === '주최 팀' && tm.one.tag && tm.one.sns === '@bandskull' && tm.n === 3 && tm.h === '참여 팀 3' && tm.names === '밴드 스컬|코드 퍼플|이름만 팀' && tm.tags === 1 && tm.bio2 && tm.sns2 === '@code.purple' && tm.href2 === 'https://instagram.com/code.purple' && tm.bare && !tm.host && !tm.over, JSON.stringify(tm));
     chk('상세 디자인: 버튼은 포스터 위에(윗줄 없음) · 포스터는 화면 절반 이하 · 큰 일시 줄(오전/오후) · 이모지 아이콘 없음 · 구역 제목이 소개 속 제목보다 큼 · 가로 넘침 없음',
       g.top && g.back && g.poster > 0 && g.poster < 420 && /\d+월 \d+일 \(.\) (오전|오후) \d+/.test(g.when) && !g.emoji && !g.over && (!g.dh || g.h2 > g.dh), JSON.stringify(g));
     chk('상세: 소개의 큰 제목 3개 이상이면 바로가기 알약 · 포스터 크게 보기 열고 닫기', t.toc === '공연 안내|공연팀|관람 안내' && t.open && t.closed, JSON.stringify(t));

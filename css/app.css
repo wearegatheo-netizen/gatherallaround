@@ -2068,6 +2068,23 @@
         .cm-stats.two { grid-template-columns:1fr 1fr; }
         .sx-types-h { padding:12px 0 2px; font-size:0.78rem; font-weight:700; color:var(--wds-gray-600); }
         .sx-off-chip { font-style:normal; font-size:0.72rem; font-weight:700; padding:2px 7px; border-radius:999px; background:var(--wds-gray-100); color:var(--wds-gray-600); }
+        /* 참여 팀 카드(2026-12-31): 흰 카드 하나에 팀마다 구분선 줄 — 로고 52px·이름+「주최」 표식·소개·SNS 알약 */
+        .sx-teams { border:1px solid var(--wds-gray-200); border-radius:16px; background:var(--wds-white); overflow:hidden; }
+        .sx-teams .sx-team.sx-host { display:flex; gap:14px; align-items:flex-start; padding:16px; background:none; border-radius:0; font-size:0.86rem; line-height:1.6; color:var(--wds-gray-700); }
+        .sx-teams .sx-team + .sx-team { border-top:1px solid var(--wds-gray-200); }
+        .sx-team-av { width:52px !important; height:52px !important; border-radius:50%; object-fit:cover; flex:none; font-size:1.2rem !important; background-color:var(--wds-gray-100); box-shadow:0 0 0 1px var(--wds-gray-200); }
+        .sx-team-b { flex:1; min-width:0; }
+        .sx-team-n { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+        .sx-teams .sx-team-n b { display:inline; margin:0; font-size:1rem; font-weight:800; letter-spacing:-0.02em; color:var(--wds-black); overflow-wrap:anywhere; }
+        .sx-team-tag { font-style:normal; font-size:0.7rem; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(51,102,255,0.1); color:var(--wds-primary); }
+        .sx-team-b p { margin:3px 0 0; overflow-wrap:anywhere; }
+        .sx-teams a.sx-team-sns { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-height:32px; margin-top:9px; padding:0 12px; border-radius:999px; border:1px solid var(--wds-gray-300); background:var(--wds-white); color:var(--wds-gray-800); font-size:0.8rem; font-weight:700; text-decoration:none; }
+        .sx-team-sns span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .sx-team-sns svg { flex:none; }
+        .sx-sec-n { font-size:0.84rem; font-weight:700; color:var(--wds-gray-500); margin-left:2px; }
+        body.dark .sx-teams, body.dark .sx-teams .sx-team + .sx-team { border-color:var(--wds-gray-300); }
+        body.dark .sx-teams { background:var(--wds-gray-100); } body.dark .sx-teams a.sx-team-sns { background:transparent; }
+        @media (min-width:768px) { .sx-teams.multi { display:grid; grid-template-columns:1fr 1fr; } .sx-teams.multi .sx-team:nth-child(2) { border-top:0; } .sx-teams.multi .sx-team:nth-child(even) { border-left:1px solid var(--wds-gray-200); } body.dark .sx-teams.multi .sx-team:nth-child(even) { border-left-color:var(--wds-gray-300); } }
         .sx-host-av { width:44px !important; height:44px !important; font-size:1.05rem !important; flex:none; }
         .sx-host a { display:inline-flex; align-items:center; gap:5px; }
         #shows-container .cm-lower .cm-sec { padding-top:28px; }
