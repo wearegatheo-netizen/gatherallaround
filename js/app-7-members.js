@@ -1475,12 +1475,20 @@
             else render();
         }
 
-        async function approveMember(id) {
+        // 가입 승인 — 활동 조사(반기)가 있으면 구분·세션을 같이 정한다(2026-12-30): 승인 → 시트에서 고르면 승인과 배치를 한 번에.
+        //   place: undefined = 아직 안 물어봄(시트를 띄움) / null = 구분 없이 승인 / {category, session, sub} = 승인 + 배치
+        async function approveMember(id, place) {
             if (_memberActionInflight.has(id)) return;
+            if (place === undefined && state.activity && state.activity.term && canApproveRes()) return gtApproveSheet(id);
             _memberActionInflight.add(id);
             try {
                 const { error } = await supabaseClient.from('profiles').update({ status: 'approved' }).eq('id', id);
                 if (error) { showToast('승인 실패: ' + error.message, 5000); return; }
+                if (place) {
+                    const out = await _actPlace([{ profile_id: id, ...place }]);
+                    if (out && out.ok) { showToast('승인하고 활동 구분을 정했습니다.'); gtActLoad(); }
+                    else showToast('승인은 됐지만 활동 구분은 저장하지 못했습니다. 관리자 › 활동 조사에서 배치해주세요.', 5000);
+                }
                 state.paging.adminMemberPending = 0;
                 const fresh = await fetchMembers(); state.allMembers = fresh;
                 const el = document.getElementById('memberList');
@@ -2387,4 +2395,29 @@
             const names = _actTargets().filter(m => !done.has(String(m.id))).map(m => m.name).join(', ');
             if (!names) return;
             (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(names) : Promise.reject()).then(() => showToast('미응답 멤버 이름을 복사했어요.')).catch(() => gaaCopySheet(names, '미응답 멤버'));
+        }
+
+        function gtApproveSheet(id) {
+            const m = (state.allMembers || []).find(x => String(x.id) === String(id)) || (state.cachedMembers || []).find(x => String(x.id) === String(id));
+            if (!m) return approveMember(id, null);
+            const ses = TEAM_SESSIONS.includes(_teamSessionOf(m)) ? _teamSessionOf(m) : '';
+            gtSheetOpen(`${m.name} 가입 승인`, `<div class="act-form" id="actApprove">
+                <p class="act-lead">${escapeHtml(state.activity.term.title)} 활동 구분을 같이 정합니다. 가입 때 고른 세션: ${escapeHtml(String(m.instruments || '없음'))}</p>
+                <div class="act-q"><b>구분</b><div class="act-opts">${[['regular', '정기'], ['free', '자유'], ['rest', '휴식'], ['beginner', '비기너']].map(([v, l]) => `<label><input type="radio" name="actApproveCat" value="${v}"><span>${l}</span></label>`).join('')}</div></div>
+                <div class="act-q"><b>세션</b><select id="actApproveSes" class="act-sel"><option value="">선택</option>${TEAM_SESSIONS.map(x => `<option${ses === x ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+                <div id="actApproveResult" style="font-size:0.88rem;text-align:center;min-height:22px;padding:2px 0"></div>
+                <div style="display:flex;gap:8px">
+                    <button type="button" class="gaa-btn gaa-btn-secondary" style="flex:1" onclick="gtSheetClose();approveMember('${m.id}', null)">구분은 나중에</button>
+                    <button type="button" class="gaa-btn gaa-btn-primary" style="flex:1" id="actApproveBtn" onclick="gtApproveGo('${m.id}')">승인</button>
+                </div></div>`);
+        }
+        function gtApproveGo(id) {
+            const res = document.getElementById('actApproveResult');
+            const showErr = (msg) => { if (res) { res.textContent = msg; res.style.color = '#e74c3c'; } };
+            const el = document.querySelector('#actApprove input[name="actApproveCat"]:checked'); const v = el ? el.value : '';
+            const ses = (document.getElementById('actApproveSes') || {}).value || '';
+            if (!v) return showErr('구분을 골라주세요. 아직 모르면 「구분은 나중에」를 누르세요.');
+            if (!ses) return showErr('세션을 골라주세요.');
+            gtSheetClose();
+            approveMember(id, { category: v === 'rest' ? 'free' : v, session: ses, sub: v === 'rest' ? 'rest' : 'free' });
         }

@@ -129,6 +129,19 @@ const MEMBERS = [
   chk('자유 → 휴식 직접 변경', rows.m2.sub === 'rest' && await p.evaluate(() => /휴식 · 기타/.test(gtActRowHTML())));
   await as('m1'); await p.evaluate(() => { document.getElementById('actTestBox').innerHTML = gtActMyHTML(); });
   chk('정기 멤버에겐 자유·휴식 전환 없음', await p.evaluate(() => !document.querySelector('#gtActMy .gt-att-seg') && /정기 · 보컬/.test(document.getElementById('gtActMy').textContent)));
+  // 6. 가입 승인에 구분 선택
+  await as('m3');
+  await p.evaluate(() => { window.__upd = []; supabaseClient = { from: (t) => ({ update: (v) => ({ eq: async (c, id) => { window.__upd.push([t, v, id]); return { error: null }; } }) }) };
+    window.fetchMembers = async () => state.allMembers; window.renderAdminMemberListEl = () => {}; window.render = () => {};
+    state.allMembers = [{ id: 'n1', name: '새멤버', instruments: '드럼, 기타', status: 'pending' }, { id: 'n2', name: '둘멤버', instruments: '보컬', status: 'pending' }]; });
+  await p.evaluate(() => approveMember('n1'));
+  chk('승인 → 구분 시트(가입 세션이 기본값) · 아직 승인 전', await p.evaluate(() => !!document.getElementById('actApprove') && document.getElementById('actApproveSes').value === '드럼' && window.__upd.length === 0));
+  await p.click('#actApproveBtn');
+  chk('구분을 안 고르면 안내', await p.evaluate(() => /구분을 골라주세요/.test(document.getElementById('actApproveResult').textContent) && window.__upd.length === 0));
+  await p.click('#actApprove input[name=actApproveCat][value=beginner]'); await p.click('#actApproveBtn'); await p.waitForTimeout(600);
+  chk('승인 + 배치(비기너 · 드럼)', await p.evaluate(() => window.__upd.length === 1 && window.__upd[0][1].status === 'approved' && window.__upd[0][2] === 'n1') && rows.n1 && rows.n1.category === 'beginner' && rows.n1.session === '드럼');
+  await p.evaluate(() => approveMember('n2')); await p.evaluate(() => [...document.querySelectorAll('#actApprove button')].find(b => /나중에/.test(b.textContent)).click()); await p.waitForTimeout(400);
+  chk('「구분은 나중에」: 승인만', await p.evaluate(() => window.__upd.length === 2 && window.__upd[1][2] === 'n2') && !rows.n2);
   chk('넘침·오류 없음', errs.length === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), errs.join(' | '));
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
   await br.close(); process.exit(fail ? 1 : 0);

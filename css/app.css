@@ -2799,3 +2799,8 @@
         .act-tiles > div { background: var(--wds-gray-50); border-radius: 12px; padding: 10px 4px; text-align: center; }
         .act-tiles b { display: block; font-size: 1.15rem; color: var(--wds-black); }
         .act-tiles span { font-size: 0.74rem; color: var(--wds-gray-600); }
+        /* 전역 input[type=text]{height:52px;font-size:1.1rem;굵게} · select 기본 회색 때문에 칸마다 글자가 달랐다 — 조사 폼의 입력칸은 전부 같은 글자로(2026-12-30) */
+        #main-content .act-term-form input.act-in, #main-content .act-term-form select.act-sel,
+        #gtSheet select.act-sel { height: 44px; padding: 0 12px; font-family: inherit; font-size: 0.92rem; font-weight: 500; letter-spacing: 0; color: var(--wds-black); background-color: var(--wds-white); border: 1.5px solid var(--wds-gray-300); border-radius: 10px; }
+        #main-content .act-term-form select.act-sel:disabled { opacity: 1; color: var(--wds-gray-600); background-color: var(--wds-gray-50); }
+        #main-content .act-term-form button { height: 44px; }
