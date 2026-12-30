@@ -8,6 +8,7 @@
 --   * event_tickets.type_id/type_name/unit_price/promo_code — 예매 당시의 종류·1매 가격(할인 반영)·쓴 코드
 --   * event_promos           — 초대/할인 코드(비공개: 정책 없음 = service role 만)
 --   * event_type_seats 뷰    — 종류별 예매 매수(개인정보 없음, 공개)
+--   * event_ticket_seats.type_id — 양도로 다른 종류 예매에 합쳐진 좌석의 처음 종류(종류별 수량을 정확히 세려고)
 --   * book_event_ticket_v2   — 종류·코드·마감 시각을 공연 행 잠금 안에서 검사하는 예매 함수(종전 함수는 그대로 둔다)
 
 alter table public.events add column if not exists sales_close_at timestamptz;
@@ -37,12 +38,30 @@ create table if not exists public.event_promos (
 alter table public.event_promos enable row level security;   -- 정책 없음 = anon/authenticated 전면 차단
 revoke all on public.event_promos from anon, authenticated;
 
+-- 좌석마다 「처음 팔린 종류」 — 보통은 비어 있고(= 그 예매의 종류), 양도로 다른 종류의 예매에 합쳐진 좌석에만 적는다.
+-- 종류별 수량을 셀 때 그 좌석은 옮겨 간 예매의 종류가 아니라 처음 팔린 종류로 센다.
+alter table public.event_ticket_seats add column if not exists type_id text;
+
 create or replace view public.event_type_seats as
-  select t.event_id, t.type_id, coalesce(sum(t.qty), 0)::int as taken
-  from public.event_tickets t
-  join public.events e on e.id = t.event_id
-  where e.status <> 'hidden' and t.type_id is not null and t.status in ('pending_payment','confirmed')
-  group by t.event_id, t.type_id;
+  select x.event_id, x.type_id, greatest(sum(x.n), 0)::int as taken
+  from (
+    select t.event_id, t.type_id, t.qty as n
+      from public.event_tickets t
+     where t.type_id is not null and t.status in ('pending_payment','confirmed')
+    union all   -- 다른 종류 예매로 옮겨 간 좌석: 처음 종류에 +1
+    select t.event_id, s.type_id, 1
+      from public.event_ticket_seats s join public.event_tickets t on t.id = s.ticket_id
+     where s.cancelled_at is null and s.type_id is not null and s.type_id is distinct from t.type_id
+       and t.status in ('pending_payment','confirmed')
+    union all   -- 그 좌석이 들어가 있는 예매의 종류에서는 −1
+    select t.event_id, t.type_id, -1
+      from public.event_ticket_seats s join public.event_tickets t on t.id = s.ticket_id
+     where s.cancelled_at is null and s.type_id is not null and s.type_id is distinct from t.type_id
+       and t.type_id is not null and t.status in ('pending_payment','confirmed')
+  ) x
+  join public.events e on e.id = x.event_id
+  where e.status <> 'hidden'
+  group by x.event_id, x.type_id;
 grant select on public.event_type_seats to anon, authenticated, service_role;
 
 create or replace function public.book_event_ticket_v2(
@@ -108,6 +127,12 @@ begin
     if v_limit is not null then
       select coalesce(sum(qty), 0) into v_ttaken from event_tickets
        where event_id = p_event_id and type_id = v_tid and status in ('pending_payment','confirmed');
+      -- 양도로 다른 종류의 예매에 합쳐진 좌석은 처음 팔린 종류로 센다
+      select v_ttaken + coalesce(sum(case when s.type_id = v_tid then 1 else -1 end), 0) into v_ttaken
+        from event_ticket_seats s join event_tickets t on t.id = s.ticket_id
+       where t.event_id = p_event_id and t.status in ('pending_payment','confirmed') and s.cancelled_at is null
+         and s.type_id is not null and s.type_id is distinct from t.type_id and (s.type_id = v_tid or t.type_id = v_tid);
+      v_ttaken := greatest(v_ttaken, 0);
       if v_ttaken + p_qty > v_limit then
         return jsonb_build_object('ok', false, 'error', 'type_sold_out', 'remaining', greatest(v_limit - v_ttaken, 0));
       end if;

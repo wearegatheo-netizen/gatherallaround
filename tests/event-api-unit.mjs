@@ -825,7 +825,21 @@ const EVENT_ROW = (over = {}) => ({ id: EV_ID, host_id: HOST_ID, host_name: '밴
   chk('promo_check: 기한 지난 코드 409', r.status === 409 && (await r.json()).error === 'promo_expired');
   mockFetch([['event_promos?event_id=', { body: [] }]]);
   r = await run({ action: 'promo_check', event_id: EV_ID, code: 'NOPE00' });
-  chk('promo_check: 없는 코드 404(공연·코드 조합만 조회)', r.status === 404 && calls[0].url.includes('code=eq.NOPE00') && calls[0].url.includes(EV_ID));
+  chk('promo_check: 없는 코드 404(공연·코드 조합만 조회)', r.status === 404 && calls.some(c => c.url.includes('code=eq.NOPE00') && c.url.includes(EV_ID)));
+
+  // 코드 맞혀 보기 방지: 10분에 15회
+  mockFetch([['auth_attempts?select=id', { body: Array.from({ length: 15 }, (_, i) => ({ id: i })) }]]);
+  r = await run({ action: 'promo_check', event_id: EV_ID, code: 'GUESS1' });
+  chk('promo_check: 같은 IP 가 10분에 15회를 넘기면 429(코드 조회 없음)', r.status === 429 && (await r.json()).error === 'too_many' && !calls.some(c => c.url.includes('event_promos')) && calls[0].url.includes('scope=eq.promo-try'));
+  mockFetch([['auth_attempts?select=id', { body: Array.from({ length: 15 }, (_, i) => ({ id: i })) }]]);
+  r = await run({ action: 'book', event_id: EV_ID, name: 'a', phone: '01012345678', qty: 1, promo: 'GUESS1' });
+  chk('book: 코드를 쓴 예매 시도도 같은 제한(429, 예매 함수 호출 없음)', r.status === 429 && !calls.some(c => c.url.includes('rpc/')));
+  mockFetch([['auth_attempts?select=id', { body: [] }], ['auth_attempts', { method: 'POST', body: [] }], ['event_promos?event_id=', { body: [] }]]);
+  r = await run({ action: 'promo_check', event_id: EV_ID, code: 'NOPE00' });
+  chk('promo_check: 제한 안이면 시도 기록을 남기고 진행', r.status === 404 && calls.some(c => c.method === 'POST' && c.url.endsWith('/auth_attempts') && JSON.parse(c.body)[0].scope === 'promo-try'));
+  mockFetch([['auth_attempts', { status: 404, body: {} }], ['event_promos?event_id=', { body: [] }]]);
+  r = await run({ action: 'promo_check', event_id: EV_ID, code: 'NOPE00' });
+  chk('promo_check: 제한 표가 없으면 통과', r.status === 404);
 
   // 공연 등록: 종류·마감 시각
   const HOST = '33333333-3333-4333-8333-333333333333';

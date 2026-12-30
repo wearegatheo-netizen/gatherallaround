@@ -103,6 +103,21 @@ async function findTicketByCodePhone(env, code, phone) {
 }
 
 // ── 매수별 QR: 티켓(qty N)의 좌석 N개 보장 — 1번 좌석 코드 = 예매번호, 없거나 모자라면 생성 ──
+// 초대/할인 코드 맞혀 보기 방지 — IP 당 10분에 PROMO_TRY_MAX 회(코드 확인 + 코드를 쓴 예매 시도 합산). 표 auth_attempts 가 없거나 오류면 통과.
+const PROMO_TRY_MAX = 15, PROMO_TRY_MS = 10 * 60e3;
+const clientIp = (request) => request.headers.get('cf-connecting-ip') || (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+async function promoTryLimited(env, request) {
+    try {
+        const ip = clientIp(request), since = new Date(Date.now() - PROMO_TRY_MS).toISOString();
+        const r = await sbFetch(env, `auth_attempts?select=id&scope=eq.promo-try&ip=eq.${encodeURIComponent(ip)}&created_at=gte.${encodeURIComponent(since)}&limit=${PROMO_TRY_MAX + 1}`);
+        if (!r.ok) return false;
+        if ((await r.json()).length >= PROMO_TRY_MAX) return true;
+        await sbFetch(env, 'auth_attempts', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([{ scope: 'promo-try', ip }]) }).catch(() => {});
+        return false;
+    } catch (_) { return false; }
+}
+const PROMO_LIMIT_MSG = '코드를 너무 여러 번 확인했어요. 10분쯤 뒤에 다시 시도해주세요.';
+
 async function ensureSeats(env, ticket) {
     const fetchSeats = async () => {
         const r = await sbFetch(env, `event_ticket_seats?ticket_id=eq.${ticket.id}&select=code,seat_no,checked_in_at,cancelled_at,transferred_from_name&order=seat_no.asc`);
@@ -484,6 +499,7 @@ export async function onRequest(context) {
             const promoRaw = String(body.promo || '').trim();
             const promo = normPromo(promoRaw);
             if (promoRaw && !promo) return fail(400, 'bad_promo', '코드를 확인해주세요.');
+            if (promo && await promoTryLimited(env, request)) return fail(429, 'too_many', PROMO_LIMIT_MSG);
             let evHasTypes = false, useV2 = true;
             // 공연 시작 시간이 지나면 예매 자동 마감 + 필수 질문 답변 검증 (서버에서도 차단)
             const evr = await sbFetch(env, `events?id=eq.${body.event_id}&select=*&limit=1`);
@@ -566,6 +582,7 @@ export async function onRequest(context) {
             if (!isUuid(body.event_id)) return fail(400, 'bad_event', '공연 정보가 올바르지 않습니다.');
             const code = normPromo(body.code);
             if (!code) return fail(400, 'bad_promo', '코드를 확인해주세요.');
+            if (await promoTryLimited(env, request)) return fail(429, 'too_many', PROMO_LIMIT_MSG);
             const pr = await sbFetch(env, `event_promos?event_id=eq.${body.event_id}&code=eq.${code}&select=code,kind,value,max_uses,expires_at&limit=1`);
             if (!pr.ok) return fail(pr.status === 404 ? 409 : 502, pr.status === 404 ? 'not_ready' : 'db', pr.status === 404 ? NOT_READY : '코드를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
             const [p] = await pr.json();
@@ -731,6 +748,10 @@ export async function onRequest(context) {
                     mergePatch.unit_price = Math.round((ex.unit_price * ex.qty + origin.unit_price) / (ex.qty + 1)); // 확정 매출 합계를 지키기 위한 평균
                 }
                 await sbFetch(env, `event_tickets?id=eq.${ex.id}`, { method: 'PATCH', body: JSON.stringify(mergePatch) }).catch(() => {});
+                // 종류가 다른 예매로 들어간 좌석은 「처음 팔린 종류」를 좌석에 남긴다(종류별 수량 집계용 — 이미 적혀 있으면 그대로, 칸이 없는 DB 면 조용히 실패)
+                if (origin.type_id && origin.type_id !== (ex.type_id || null)) {
+                    await sbFetch(env, `event_ticket_seats?code=eq.${code}&ticket_id=eq.${ex.id}&type_id=is.null`, { method: 'PATCH', body: JSON.stringify({ type_id: origin.type_id }) }).catch(() => {});
+                }
                 await decrementQtyForTransfer(env, origin.id, activeCnt <= 1);
                 targetId = ex.id;
             } else if (activeCnt <= 1) {
