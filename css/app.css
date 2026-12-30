@@ -1115,7 +1115,6 @@
         .docs-card-content a { color: var(--wds-primary); text-decoration: underline; }
         .docs-card-content blockquote { border-left: 3px solid var(--wds-primary); padding-left: 12px; margin: 8px 0; color: var(--wds-gray-700); }
         .docs-card-content hr { border: none; border-top: 1px solid var(--wds-gray-300); margin: 16px 0; }
-
         /* 문서 서식 편집기 (블로그형 WYSIWYG) */
         .rte-wrap { border: 1px solid var(--wds-gray-300); border-radius: var(--wds-radius-s); background: var(--wds-white); overflow: hidden; }
         .rte-toolbar { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px; background: var(--wds-gray-100); border-bottom: 1px solid var(--wds-gray-300); }
@@ -2135,6 +2134,14 @@
         .cm-desc ul, .cm-desc ol { padding-left:22px; margin:6px 0; } .cm-desc a { color:var(--wds-primary); text-decoration:underline; }
         .cm-desc blockquote { border-left:3px solid var(--wds-primary); padding-left:12px; margin:8px 0; color:var(--wds-gray-700); }
         .cm-desc img, .rte-body img { display:block; max-width:100%; height:auto; border-radius:10px; margin:8px 0; }
+        /* 공연·모임 소개 읽기 좋게(2026-12-31): 구분선 뒤 큰 제목은 위 여백을 줄이고, 소제목 위는 넉넉히·아래는 붙이고, 목록 줄 사이를 조금 띄운다 */
+        .cm-desc hr { border: none; border-top: 1px solid var(--wds-gray-200); margin: 22px 0 18px; }
+        .cm-desc hr + :is(h1,h2,h3), .docs-card-content hr + :is(h1,h2,h3), .rte-body hr + :is(h1,h2,h3) { margin-top: 0; }
+        .cm-desc h3 { margin: 18px 0 6px; }
+        .cm-desc h2 + h3, .cm-desc h1 + h3 { margin-top: 10px; }
+        .cm-desc li { margin: 5px 0; padding-left: 2px; }
+        .cm-desc li::marker { color: var(--wds-gray-500); }
+        .cm-desc ol { padding-left: 24px; }
         /* 참여 신청 시트(2026-10-13): 아래 고정 [참여 신청하기] → 바닥에서 올라오는 시트(데스크톱은 가운데 모달). 본문엔 신청서를 두지 않는다 */
         .cm-sheet-wrap { position:fixed; inset:0; z-index:10001; }
         .cm-sheet-bg { position:absolute; inset:0; background:rgba(0,0,0,0.45); opacity:0; transition:opacity .2s; }
