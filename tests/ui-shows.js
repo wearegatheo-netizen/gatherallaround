@@ -170,6 +170,22 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
   chk('상세: 해시 #shows/{id} + 예매 CTA(시트는 닫힘) + 계좌 안내 + 소개 서식', s.hash === '#shows/' + EV1 && s.title && s.form && s.bank && s.desc && s.descBox && s.cta && s.sheetClosed);
   chk('상세: 팀 소개 + SNS 링크(https 보정·noopener)', s.bio && s.sns === 'noopener');
   chk('상세: 지도 영역 + 카카오맵 링크 + 주소', s.mapDiv && s.mapLink.includes('37.5559') && s.addr, s.mapLink.slice(0, 60));
+  { // 상세 다듬기(2026-12-31)
+    const d = await p.evaluate(() => { const c = document.getElementById('shows-container'), bar = document.getElementById('showSticky'), q = sel => c.querySelector(sel);
+      const keys = [...c.querySelectorAll('.cm-rows .k')].map(x => x.textContent.trim());
+      return { keys, place: !!q('.cm-place'), hostCard: !!q('.sx-host'), acts: [...c.querySelectorAll('.sx-map-acts .gaa-btn')].map(x => x.textContent.trim()).join('|'),
+        bar: bar ? bar.querySelector('small').textContent : '', gap: bar ? Math.round(innerHeight - bar.getBoundingClientRect().bottom) : -1,
+        small: [...c.querySelectorAll('a, button')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 28; }).length }; });
+    chk('상세: 주최 팀 카드가 있으면 「주최」 줄 없음 · 장소 줄이 있으면 제목 아래 장소 생략 · 지도 버튼 2개 · 작은 버튼 없음', d.hostCard && !d.keys.includes('주최') && d.keys.includes('장소') && !d.place && d.acts === '카카오맵에서 보기|주소 복사' && d.small === 0, JSON.stringify(d));
+    chk('상세: 예매 바가 화면 바닥에 붙고(틈 0) D-day·잔여석 표시', d.gap === 0 && /D-\d+ · 잔여 3석/.test(d.bar), JSON.stringify({ gap: d.gap, bar: d.bar }));
+    const t = await p.evaluate(() => { const ev = _showsState.event; const el = document.getElementById('showDesc'); const old = el.innerHTML;
+      el.innerHTML = '<h1>한 줄</h1><h2>공연 안내</h2><p>a</p><h2>공연팀</h2><p>b</p><h2>관람 안내</h2><p>c</p>'; _sxDescToc();
+      const toc = [...document.querySelectorAll('#showDescToc button')].map(b => b.textContent).join('|');
+      sxPosterOpen('/img/shows/2024-05-18-we-are-gatheo.webp'); const open = !!document.querySelector('#sxPosterBox img') && document.body.classList.contains('sx-lb-open');
+      document.getElementById('sxPosterBox').click(); const closed = !document.getElementById('sxPosterBox') && !document.body.classList.contains('sx-lb-open');
+      el.innerHTML = old; document.getElementById('showDescToc').hidden = true; return { toc, open, closed }; });
+    chk('상세: 소개의 큰 제목 3개 이상이면 바로가기 알약 · 포스터 크게 보기 열고 닫기', t.toc === '공연 안내|공연팀|관람 안내' && t.open && t.closed, JSON.stringify(t));
+  }
   s = await p.evaluate(() => document.getElementById('shows-container').textContent.includes('2층 초록 문으로 입장'));
   chk('상세: 장소 상세설명 둘째 줄 표시', s === true);
   await p.waitForTimeout(300);

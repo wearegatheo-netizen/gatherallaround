@@ -2054,6 +2054,20 @@
         .cm-big-ft .gaa-btn-row { margin-left:auto; flex-wrap:nowrap; }
         @media (min-width:768px) { .cm-bigs.n2, .cm-bigs.n3 { grid-template-columns:1fr 1fr; } .cm-big-cover { height:240px; } }
         .cm-empty.slim { padding:28px 16px 8px; }
+        /* 공연 상세 다듬기(2026-12-31): 포스터 확대·소개 바로가기·지도 버튼·예매 바 */
+        .sx-poster img[role=button] { cursor:zoom-in; }
+        .cm-stats.sx-noplace { margin-top:14px; }
+        .sx-host-co { font-size:0.78rem; color:var(--wds-gray-600); margin-top:2px; }
+        .sx-map-acts { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; } .sx-map-acts a.gaa-btn { text-decoration:none; }
+        .sx-toc { display:flex; gap:6px; overflow-x:auto; margin:0 0 14px; padding-bottom:2px; scrollbar-width:none; } .sx-toc::-webkit-scrollbar { display:none; }
+        .sx-toc button { flex:none; min-height:32px; padding:0 13px; border-radius:999px; border:1px solid var(--wds-gray-300); background:var(--wds-white); color:var(--wds-gray-800); font:inherit; font-size:0.8rem; font-weight:700; cursor:pointer; }
+        .cm-sticky.sx-sticky { bottom:0; padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px)); }
+        .cm-sticky.sx-sticky .pr small { font-weight:700; color:var(--wds-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .cm-sticky.sx-sticky .pr b .per { font-size:0.76rem; font-weight:600; color:var(--wds-gray-600); }
+        .sx-lb { position:fixed; inset:0; z-index:10050; background:rgba(0,0,0,0.9); display:flex; align-items:center; justify-content:center; padding:16px; cursor:zoom-out; }
+        .sx-lb img { max-width:100%; max-height:100%; object-fit:contain; border-radius:8px; }
+        .sx-lb button { position:absolute; top:12px; right:12px; width:40px; height:40px; border-radius:50%; border:0; background:rgba(255,255,255,0.16); color:#fff; font-size:1.05rem; cursor:pointer; }
+        body.sx-lb-open { overflow:hidden; }
         /* 공연: 티켓 종류 표·예매 시트의 종류 고르기·코드·합계(2026-12-31) */
         .ev-type-row { padding:10px; margin-bottom:8px; border:1px solid var(--wds-gray-200); border-radius:12px; }
         body.dark .ev-type-row { border-color:var(--wds-gray-300); }

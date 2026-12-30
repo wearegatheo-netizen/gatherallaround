@@ -233,7 +233,7 @@
             const wd = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
             return `${d.getMonth() + 1}월 ${d.getDate()}일 (${wd}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
         }
-        function _sxSheetReset() { document.body.classList.remove('cm-sheet-open'); } // 예매 시트가 열린 채 화면이 바뀌어도 스크롤 잠금이 남지 않게
+        function _sxSheetReset() { if (typeof sxPosterClose === 'function') sxPosterClose(); document.body.classList.remove('cm-sheet-open'); } // 예매 시트가 열린 채 화면이 바뀌어도 스크롤 잠금이 남지 않게
 
         async function fetchShows() {
             const { data, error } = await supabaseClient.from('events').select('*').order('starts_at', { ascending: true });
@@ -489,11 +489,12 @@
             // 지난 공연·예매 마감은 남은 자리가 0 으로 오므로 「매진」 대신 그 상태(공연 종료/예매 마감)를 쓴다(2026-12-22)
             const remainStr = seat.cls === 'closed' ? seat.label
                 : seat.remaining == null ? (seat.bookable ? '여유' : '-') : (seat.remaining > 0 ? `${seat.remaining}석${capStr ? ` <span class="of">/ ${capStr}</span>` : ''}` : '매진');
-            const posterHtml = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="공연 포스터">` : '🎸';
+            const posterHtml = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="공연 포스터" role="button" tabindex="0" title="크게 보기" onclick="sxPosterOpen(this.src)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();sxPosterOpen(this.src)}">` : '🎸';
+            const hostCard = !!(hostProf && (hostProf.bio || hostProf.sns)); // 주최 팀 카드가 있으면 「주최」 줄은 뺀다(같은 내용 두 번)
             const hostLogo = hostProf && hostProf.logo_url ? `<img class="sx-logo" src="${escapeHtml(hostProf.logo_url)}" alt="">` : `<span class="cm-av">${escapeHtml((ev.host_name || '?')[0])}</span>`;
             const hasBio = !!(hostProf && hostProf.bio);
             const venueRow = (ev.venue_address || mapLink)
-                ? `<div class="r"><span class="k">장소</span><span class="v"><span class="txt">${escapeHtml(ev.venue)}${ev.venue_address ? `<span class="sub">${escapeHtml(ev.venue_address)}</span>` : ''}</span>${mapLink ? `<a class="lnk" href="${mapLink}" target="_blank" rel="noopener">지도</a>` : ''}</span></div>` : '';
+                ? `<div class="r"><span class="k">장소</span><span class="v"><span class="txt">${escapeHtml(ev.venue)}${ev.venue_address ? `<span class="sub">${escapeHtml(ev.venue_address)}</span>` : ''}</span>${mapLink ? `<button type="button" class="lnk" onclick="sxJump('showMapSec')">지도</button>` : ''}</span></div>` : '';
             let html = `<div class="cm-top">
                     <button class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="showShowsSection()">‹ 공연 목록</button>
                     <div class="r"><button class="gaa-btn gaa-btn-sm gaa-btn-secondary" id="showShareBtn" onclick="shareShow('${ev.id}')">${_CM_ICON.share} 공유</button></div>
@@ -503,15 +504,15 @@
                     <div>
                         <div class="cm-eyebrow">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}<span>${_showDateLong(ev.starts_at)}</span></div>
                         <h1 class="cm-title">${escapeHtml(ev.title)}</h1>
-                        <div class="cm-place">${_CM_ICON.pin} ${escapeHtml(ev.venue)}</div>
-                        <div class="cm-stats">
+                        ${venueRow ? '' : `<div class="cm-place">${_CM_ICON.pin} ${escapeHtml(ev.venue)}</div>`}
+                        <div class="cm-stats${venueRow ? ' sx-noplace' : ''}">
                             <div><small>가격</small><b>${priceStr}</b></div>
                             <div><small>잔여석</small><b>${remainStr}</b></div>
                             <div><small>${seat.opensAt ? '예매 오픈' : '예매 마감'}</small><b>${seat.opensAt ? _showDateStr(seat.opensAt) : (seat.bookable ? (ev.sales_close_at ? _showDateStr(ev.sales_close_at) : '공연 시작 전') : seat.label)}</b></div>
                         </div>
                         ${evTypes.length ? `<div class="sx-types" id="showTypeList">${evTypes.map(t => { const st = _typeState(ev, t); return `<div class="sx-type${st.ok ? '' : ' off'}"><span class="n">${escapeHtml(t.name)}</span><span class="m">${escapeHtml(_typeNote(ev, t))}</span><b>${_won(t.price)}</b></div>`; }).join('')}</div>` : ''}
                         <div class="cm-rows">
-                            <div class="r"><span class="k">주최</span><span class="v">${hostLogo}<span class="txt">${escapeHtml(ev.host_name || '')}${coTeams.length ? `<span class="sub">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</span>` : ''}</span>${snsUrl && !hasBio ? `<a class="lnk" href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener">SNS</a>` : ''}</span></div>
+                            ${hostCard ? '' : `<div class="r"><span class="k">주최</span><span class="v">${hostLogo}<span class="txt">${escapeHtml(ev.host_name || '')}${coTeams.length ? `<span class="sub">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</span>` : ''}</span>${snsUrl && !hasBio ? `<a class="lnk" href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener">SNS</a>` : ''}</span></div>`}
                             ${venueRow}
                             ${anyPaid ? `<div class="r"><span class="k">결제</span><span class="v"><span class="txt">계좌이체 · 1매 기준 · 입금 확인 후 확정</span></span></div>` : ''}
                             ${new Date(ev.starts_at) > new Date() ? `<div class="r"><span class="k">일정</span><span class="v"><span class="txt">${_showDateLong(ev.starts_at)}</span><button type="button" class="lnk" id="showCalBtn" onclick="showCalSheet('${jsStr(ev.id)}')">캘린더에 추가</button></span></div>` : ''}
@@ -519,10 +520,10 @@
                     </div>
                 </div>
                 <div class="cm-lower">`;
-            if (hostProf && (hasBio || snsUrl)) html += `<div class="cm-sec"><h2>주최 팀</h2><div class="sx-host">${_teamLogoHTML(hostProf.logo_url, 44)}<div style="flex:1;min-width:0"><b>${escapeHtml(hostProf.name || ev.host_name || '')}</b>${hasBio ? `<div>${escapeHtml(hostProf.bio).replace(/\n/g, '<br>')}</div>` : ''}${snsUrl ? `<a href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener">🔗 ${escapeHtml(String(hostProf.sns).replace(/^https?:\/\//i, ''))}</a>` : ''}</div></div></div>`;
-            if (hasCoords) html += `<div class="cm-sec"><h2>오시는 길</h2><div id="showMap" style="height:200px;border-radius:14px;background:var(--wds-gray-100)"></div>
-                <div style="font-size:0.8rem;margin-top:8px;display:flex;justify-content:space-between;gap:10px;color:var(--wds-gray-600)"><span style="white-space:pre-line">${escapeHtml(ev.venue_address || ev.venue)}</span><a href="${mapLink}" target="_blank" rel="noopener" style="color:var(--wds-primary);text-decoration:none;font-weight:700;flex:none">카카오맵에서 보기 →</a></div></div>`;
-            if (descHtml) html += `<div class="cm-sec"><h2>공연 소개</h2><div class="cm-desc docs-card-content">${descHtml}</div></div>`;
+            if (hostProf && (hasBio || snsUrl)) html += `<div class="cm-sec"><h2>주최 팀</h2><div class="sx-host">${_teamLogoHTML(hostProf.logo_url, 44)}<div style="flex:1;min-width:0"><b>${escapeHtml(hostProf.name || ev.host_name || '')}</b>${coTeams.length ? `<div class="sx-host-co">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</div>` : ''}${hasBio ? `<div>${escapeHtml(hostProf.bio).replace(/\n/g, '<br>')}</div>` : ''}${snsUrl ? `<a href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener">🔗 ${escapeHtml(String(hostProf.sns).replace(/^https?:\/\//i, ''))}</a>` : ''}</div></div></div>`;
+            if (hasCoords) html += `<div class="cm-sec" id="showMapSec"><h2>오시는 길</h2><div id="showMap" style="height:200px;border-radius:14px;background:var(--wds-gray-100)"></div>
+                <div class="sx-map-acts"><a class="gaa-btn gaa-btn-xs gaa-btn-secondary" href="${mapLink}" target="_blank" rel="noopener">카카오맵에서 보기</a>${ev.venue_address ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="sxCopyAddress()">주소 복사</button>` : ''}</div></div>`;
+            if (descHtml) html += `<div class="cm-sec"><h2>공연 소개</h2><div class="sx-toc" id="showDescToc" hidden></div><div class="cm-desc docs-card-content" id="showDesc">${descHtml}</div></div>`;
             html += `<div class="cm-sec" id="showPosterProjects" hidden></div>`; // 연결된 포스터 꾸미기 프로젝트(2026-10-20) — 렌더 뒤 채움
             html += `</div>`; // .cm-lower
             if (seat.bookable) {
@@ -531,7 +532,7 @@
                 const firstOk = evTypes.find(t => _typeState(ev, t).ok);
                 const typeField = evTypes.length ? `<div class="cm-f"><label>티켓 종류 <span class="req">*</span></label><div class="sx-type-pick" id="showTypePick">${evTypes.map(t => { const st = _typeState(ev, t); return `<label class="sx-type-opt${st.ok ? '' : ' off'}"><input type="radio" name="showType" value="${escapeHtml(t.id)}"${st.ok ? '' : ' disabled'}${firstOk && firstOk.id === t.id ? ' checked' : ''} onchange="showBookRecalc()"><span class="n">${escapeHtml(t.name)}<small>${escapeHtml(_typeNote(ev, t))}</small></span><b>${_won(t.price)}</b></label>`; }).join('')}</div></div>` : '';
                 html += `<div class="cm-sticky-pad"></div>
-                <div class="cm-sticky"><div class="pr"><small>${anyPaid ? '1매' : '참가비'}</small><b>${priceStr}</b></div><button type="button" class="gaa-btn gaa-btn-primary" id="showBookOpenBtn" onclick="openBookingSheet()">예매하기</button></div>
+                <div class="cm-sticky sx-sticky" id="showSticky"><div class="pr"><small>${[dday, seat.label].filter(Boolean).join(' · ')}</small><b>${priceStr}${anyPaid ? '<span class="per"> / 1매</span>' : ''}</b></div><button type="button" class="gaa-btn gaa-btn-primary" id="showBookOpenBtn" onclick="openBookingSheet()">예매하기</button></div>
                 <div id="bookSheetWrap" class="cm-sheet-wrap hidden" role="dialog" aria-modal="true" aria-label="예매하기">
                     <div class="cm-sheet-bg" onclick="closeBookingSheet()"></div>
                     <div class="cm-sheet">
@@ -563,6 +564,7 @@
             c.innerHTML = html;
             window.scrollTo({ top: 0, behavior: 'instant' });
             if (hasCoords) _renderShowMap(ev);
+            _sxDescToc(); sxStickyFit();
             showBookRecalc();
             _renderShowPosterProjects(ev.id);
             if (_showsState.autoBook === ev.id) { _showsState.autoBook = null; if (seat.bookable && document.getElementById('bookSheetWrap')) setTimeout(openBookingSheet, 60); } // 목록 큰 카드의 [예매하기]
@@ -579,6 +581,49 @@
                         <img src="${escapeHtml(p.thumb_url || p.base_image_url || '')}" alt="" loading="lazy"><b>${escapeHtml(p.title)}</b><small>작품 ${p.works_count || 0}개${p.author_name ? ' · ' + escapeHtml(p.author_name) : ''}</small></a>`).join('')}</div>
                     <div class="sx-note" style="margin-top:6px">이 공연 포스터에 와펜을 붙여 나만의 포스터를 만들 수 있어요.</div>`;
             } catch (_) { /* 선택 기능 — 조용히 생략 */ }
+        }
+
+        // ── 상세 화면 다듬기(2026-12-31) ──
+        // 소개 글의 큰 제목(h2)이 3개 이상이면 위에 바로가기 알약
+        function _sxDescToc() {
+            const box = document.getElementById('showDescToc'), desc = document.getElementById('showDesc');
+            if (!box || !desc) return;
+            const hs = [...desc.querySelectorAll('h2')].filter(h => h.textContent.trim());
+            if (hs.length < 3) return;
+            box.innerHTML = hs.slice(0, 8).map((h, i) => { h.id = 'showDescH' + i; return `<button type="button" onclick="sxJump('showDescH${i}')">${escapeHtml(h.textContent.trim().slice(0, 14))}</button>`; }).join('');
+            box.hidden = false;
+        }
+        function sxJump(id) {
+            const el = document.getElementById(id); if (!el) return;
+            window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 70, behavior: 'smooth' });
+        }
+        function sxCopyAddress() {
+            const ev = _showsState.event || {}, t = ev.venue_address || ev.venue || '', done = () => showToast('주소를 복사했어요.');
+            try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(done).catch(() => gaaCopySheet(t, '주소')); return; } } catch (_) {}
+            gaaCopySheet(t, '주소');
+        }
+        // 예매 바는 배경음악 바가 보일 때만 그 위로, 아니면 화면 바닥에 붙인다(틈으로 본문이 비치던 것)
+        function sxStickyFit() {
+            const bar = document.getElementById('showSticky'); if (!bar) return;
+            const bgm = document.getElementById('bgm-player'); let lift = 0;
+            if (bgm) { const cs = getComputedStyle(bgm), r = bgm.getBoundingClientRect(); if (cs.display !== 'none' && cs.visibility !== 'hidden' && r.height > 0 && r.top < window.innerHeight) lift = Math.max(0, window.innerHeight - r.top); }
+            bar.style.bottom = lift + 'px';
+        }
+        window.addEventListener('resize', sxStickyFit);
+        // 포스터 크게 보기 — 누르면 화면에 맞춰 띄우고, 다시 누르거나 Esc 로 닫는다
+        function sxPosterOpen(src) {
+            sxPosterClose();
+            const w = document.createElement('div'); w.id = 'sxPosterBox'; w.className = 'sx-lb'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', '공연 포스터');
+            w.innerHTML = `<img src="${escapeHtml(src)}" alt="공연 포스터"><button type="button" aria-label="닫기">✕</button>`;
+            w.onclick = sxPosterClose;
+            w._esc = (e) => { if (e.key === 'Escape') sxPosterClose(); };
+            document.addEventListener('keydown', w._esc);
+            document.body.appendChild(w); document.body.classList.add('sx-lb-open');
+        }
+        function sxPosterClose() {
+            const w = document.getElementById('sxPosterBox'); if (!w) return;
+            if (w._esc) document.removeEventListener('keydown', w._esc);
+            w.remove(); document.body.classList.remove('sx-lb-open');
         }
 
         // 예매 작성 바텀시트 열기/닫기
