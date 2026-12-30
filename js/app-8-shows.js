@@ -203,9 +203,9 @@
             gtSheetOpen('캘린더에 추가', `<div id="showCalBox">
                 <div style="font-size:0.9rem;font-weight:800;color:var(--wds-black)">${escapeHtml(c.title)}</div>
                 <div style="font-size:0.82rem;color:var(--wds-gray-600);margin:4px 0 14px;line-height:1.6">${_showDateLong(ev.starts_at)}<br>${escapeHtml(c.loc)}</div>
-                <a class="gaa-btn gaa-btn-block gaa-btn-primary" id="showCalGoogle" href="${escapeHtml(g)}" target="_blank" rel="noopener" style="text-decoration:none;margin-bottom:8px">구글 캘린더에 추가</a>
-                <button type="button" class="gaa-btn gaa-btn-block gaa-btn-secondary" id="showCalIcs" onclick="showCalDownload('${jsStr(ev.id)}')">캘린더 파일 받기 (애플·기타)</button>
-                <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:10px;line-height:1.6">끝나는 시각은 시작 2시간 뒤로 들어가요. 캘린더에서 고칠 수 있어요.</div></div>`);
+                <button type="button" class="gaa-btn gaa-btn-block gaa-btn-primary" id="showCalIcs" onclick="showCalDownload('${jsStr(ev.id)}')" style="margin-bottom:8px">기본 캘린더에 등록</button>
+                <a class="gaa-btn gaa-btn-block gaa-btn-secondary" id="showCalGoogle" href="${escapeHtml(g)}" target="_blank" rel="noopener" style="text-decoration:none">구글 캘린더에 등록</a>
+                <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:10px;line-height:1.6">기본 캘린더 = 휴대폰·PC 에 깔린 캘린더 앱(아이폰 캘린더, 삼성 캘린더 등). 끝나는 시각은 시작 2시간 뒤로 들어가고, 캘린더에서 고칠 수 있어요.</div></div>`);
         }
         function showCalIcsText(ev) {
             const c = _showCalData(ev), esc = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
@@ -223,7 +223,7 @@
                 a.href = URL.createObjectURL(blob); a.download = 'show.ics';
                 document.body.appendChild(a); a.click(); a.remove();
                 setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-                showToast('캘린더 파일을 받았어요. 열면 일정에 추가돼요.');
+                showToast('받은 일정 파일을 열면 기본 캘린더에 등록돼요.');
             } catch (e) { console.error('ics:', e); showToast('파일을 만들지 못했어요. 구글 캘린더 버튼을 이용해주세요.'); }
         }
 
@@ -322,14 +322,45 @@
             const diff = Math.round((day - t) / 86400e3);
             return diff < 0 ? '' : diff === 0 ? '오늘 공연' : `D-${diff}`;
         }
-        function _sxExcerpt(ev, max = 90) {
-            const raw = String(ev.description || ''); if (!raw) return '';
-            const t = raw.replace(/<(br|\/p|\/div|\/li|\/h[1-6])[^>]*>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim();
-            return t.length > max ? t.slice(0, max).trim() + '…' : t;
+        const _SX_TPL_RE = /어떤 공연인지 두세 줄|공연을 한 줄로 소개하는 문구|팀을 한 줄로 소개|가수 - 곡 제목|OOO|@계정|00:00|공연 00분/; // 기본 틀의 바꿔 쓰는 예시 문구
+        function _sxClean(t) { return String(t || '').replace(/ /g, ' ').replace(/[#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+        // 목록 큰 카드에 쓸 소개 — {text}: 소개 문단(제목·안내 묶음 앞의 글) / {facts:[[이름, 값]]}: 문단이 없을 때 「공연 안내」의 핵심 줄(일시·장소 제외)
+        function _sxExcerptParts(ev, max = 120) {
+            const raw = String(ev.description || '').trim(); if (!raw) return {};
+            const title = _sxClean(ev.title), paras = [], facts = [];
+            const keep = (t) => t && t !== title && !_SX_TPL_RE.test(t);
+            if (/<[a-z][^>]*>/i.test(raw) && typeof DOMParser !== 'undefined') {
+                const body = new DOMParser().parseFromString(raw, 'text/html').body;
+                let seen = false, stop = false;
+                [...body.children].forEach((el) => {
+                    const tag = el.tagName;
+                    if (/^H[1-6]$/.test(tag)) { if (tag !== 'H1' && (seen || paras.length)) stop = true; seen = true; return; }
+                    if (tag === 'HR') { if (paras.length) stop = true; return; }
+                    if (tag === 'UL' || tag === 'OL') {
+                        [...el.querySelectorAll('li')].forEach((li) => { const m = _sxClean(li.textContent).match(/^([^:：]{1,8})\s*[:：]\s*(.+)$/); if (m && !/일시|장소|날짜|시간/.test(m[1]) && keep(m[2]) && facts.length < 3) facts.push([m[1].trim(), m[2].trim()]); });
+                        if (paras.length) stop = true; return;
+                    }
+                    if (stop) return;
+                    const t = _sxClean(el.textContent); if (keep(t)) paras.push(t);
+                });
+                if (!body.children.length) { const t = _sxClean(body.textContent); if (keep(t)) paras.push(t); }
+            } else {
+                raw.split(/\n+/).map(_sxClean).filter(keep).slice(0, 3).forEach(t => paras.push(t));
+            }
+            let text = paras.join(' ');
+            if (text.length > max) text = text.slice(0, max).trim() + '…';
+            return text ? { text } : (facts.length ? { facts } : {});
+        }
+        function _sxExcerpt(ev, max) { const r = _sxExcerptParts(ev, max); return r.text || (r.facts ? r.facts.map(f => f[0] + ' ' + f[1]).join(' · ') : ''); }
+        function _sxExcerptHTML(ev) {
+            const r = _sxExcerptParts(ev);
+            if (r.text) return `<p class="sx-big-ex">${escapeHtml(r.text)}</p>`;
+            if (r.facts) return `<dl class="sx-big-facts">${r.facts.map(f => `<div><dt>${escapeHtml(f[0])}</dt><dd>${escapeHtml(f[1])}</dd></div>`).join('')}</dl>`;
+            return '';
         }
         function showsListBook(id) { _showsState.autoBook = id; showShowsSection([id]); } // 상세를 열고 예매 시트까지
         function _showBigCardHTML(ev) {
-            const seat = _seatInfo(ev), dday = _sxDdayAny(ev.starts_at), ex = _sxExcerpt(ev);
+            const seat = _seatInfo(ev), dday = _sxDdayAny(ev.starts_at), ex = _sxExcerptHTML(ev);
             const priceStr = _evPriceStr(ev);
             const id = jsStr(ev.id), go = `showShowsSection(['${id}'])`;
             const poster = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="" loading="lazy">` : '<span class="ph">🎸</span>';
@@ -344,7 +375,7 @@
                         <h3 class="sx-big-tt show-card-title">${escapeHtml(ev.title)}</h3>
                         <div class="sx-big-when">${_showDateLong(ev.starts_at)}</div>
                         <div class="sx-big-mt"><b>${escapeHtml(ev.host_name || '')}</b>${ev.host_name && ev.venue ? ' · ' : ''}${escapeHtml(ev.venue || '')}</div>
-                        ${ex ? `<p class="sx-big-ex">${escapeHtml(ex)}</p>` : ''}
+                        ${ex}
                     </div>
                 </div>
                 <div class="sx-big-ft"><div class="fee"><small>${_evAnyPaid(ev) ? '1매' : '참가비'}</small><b>${priceStr}</b></div>

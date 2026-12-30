@@ -511,6 +511,17 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
       && t.sum.includes('일반 2매') && t.sum.includes('₩15,000') && t.sum.includes('코드 HALF50') && t.body.includes('입금 금액: ₩15,000') && t.cal, JSON.stringify({ sent: t.sent, sum: t.sum }));
     await p.click('#ticketCalBtn'); await p.waitForTimeout(300);
     t = await p.evaluate((EVT) => { const g = document.getElementById('showCalGoogle'); const ics = showCalIcsText(_showsState.tEvent); return { g: g ? g.href : '', ics, box: !!document.getElementById('showCalIcs') }; }, EVT);
+    const cal = await p.evaluate(() => { const b = [...document.querySelectorAll('#showCalBox .gaa-btn')].map(x => x.textContent.trim()); return { b, first: document.querySelector('#showCalBox .gaa-btn').id }; });
+    chk('캘린더 시트: [기본 캘린더에 등록]이 맨 위(파란 버튼) · 「파일 받기」 문구 없음', cal.b[0] === '기본 캘린더에 등록' && cal.first === 'showCalIcs' && cal.b[1] === '구글 캘린더에 등록' && !cal.b.join('').includes('파일'), JSON.stringify(cal));
+    const exs = await p.evaluate(() => {
+      const tpl = evDescTemplateHTML({ startsAt: new Date(Date.now() + 86400000 * 70).toISOString(), venue: '클럽AOR', addr: '', price: 10000 });
+      const real = '<h1>3/13(토) A.O.R</h1><p>봄의 문턱에서 만나는 네 팀의 록 공연.</p><p>신촌 밴드들이 한자리에 모입니다.</p><hr><h2>공연 안내</h2><ul><li>일시 : 3월 13일</li><li>장소 : 클럽AOR</li><li>티켓 : 예매 1.0 / 현매 1.5</li><li>입장 : 공연 30분 전부터</li></ul>';
+      const noIntro = '<h1>3/13(토) A.O.R</h1><p>어떤 공연인지 두세 줄로 소개해 주세요. (공연의 콘셉트, 이런 분께 추천해요 등)</p><hr><h2>공연 안내</h2><ul><li>일시 : 3월 13일</li><li>장소 : 클럽AOR</li><li>티켓 : 예매 1.0 / 현매 1.5</li><li>입장 : 공연 30분 전부터</li></ul>';
+      return { tpl: _sxExcerptParts({ title: 'X', description: tpl }), real: _sxExcerptParts({ title: '3/13(토) A.O.R', description: real }), no: _sxExcerptParts({ title: '3/13(토) A.O.R', description: noIntro }), plain: _sxExcerptParts({ title: 'T', description: '신촌 최고의 밴드\n라인업 공개' }), html: _sxExcerptHTML({ title: '3/13(토) A.O.R', description: noIntro }) };
+    });
+    chk('큰 카드 소개: 제목·「공연 안내」 목록을 섞지 않고 소개 문단만 · 문단이 없으면 티켓·입장 줄(일시·장소 제외) · 기본 틀 예시 문구는 안 보임',
+      exs.real.text === '봄의 문턱에서 만나는 네 팀의 록 공연. 신촌 밴드들이 한자리에 모입니다.' && !exs.no.text && JSON.stringify(exs.no.facts) === JSON.stringify([['티켓', '예매 1.0 / 현매 1.5'], ['입장', '공연 30분 전부터']])
+      && exs.html.includes('sx-big-facts') && !/어떤 공연인지|OOO|00:00/.test(JSON.stringify(exs.tpl)) && exs.plain.text === '신촌 최고의 밴드 라인업 공개', JSON.stringify(exs));
     chk('캘린더에 추가: 구글 캘린더 링크(제목·시각·장소) + 캘린더 파일(시작·끝 2시간·주소)', /calendar\.google\.com/.test(t.g) && /dates=\d{8}T\d{6}Z\/\d{8}T\d{6}Z/.test(t.g) && t.g.includes(encodeURIComponent('겨울 연합 공연')) && t.box
       && /BEGIN:VEVENT/.test(t.ics) && /DTSTART:\d{8}T\d{6}Z/.test(t.ics) && /SUMMARY:겨울 연합 공연/.test(t.ics) && t.ics.includes('/show/' + EVT) && t.ics.endsWith('END:VCALENDAR\r\n'), t.g.slice(0, 160));
     await shot('show-cal-sheet.png');
