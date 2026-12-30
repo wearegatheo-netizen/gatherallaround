@@ -2810,7 +2810,7 @@
         .ops-form label.ops-check { display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 32px; font-weight: 500; font-size: 0.88rem; color: var(--wds-black); }
         .ops-form label.ops-check input { width: 18px; height: 18px; flex: none; }
         .ops-team label.ops-leader { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--wds-gray-200); font-size: 0.78rem; font-weight: 700; color: var(--wds-gray-600); width: 100%; }
-        #main-content .ops-team label.ops-leader select.ops-in { flex: 1; min-width: 0; height: 36px; margin: 0; font-size: 0.86rem; }
+        #main-content .ops-team label.ops-leader select.ops-in { flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0 10px; font: inherit; font-size: 0.86rem; font-weight: 500; border: 1.5px solid var(--wds-gray-300); border-radius: 10px; background-color: var(--wds-white); color: var(--wds-black); }
         .ops-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
         #main-content .ops-form input.ops-in, #main-content .ops-form select.ops-in, #main-content .ops-form textarea.ops-in,
         #gtSheet .ops-form input.ops-in, #gtSheet .ops-form select.ops-in {
