@@ -157,6 +157,7 @@ const day = (n) => new Date(Date.now() + n * 86400e3).toLocaleDateString('en-CA'
   await p.click('#drFinishBtn'); await w();
   chk('확정 → 팀 2개 등록', draft.status === 'done' && teams.length === 2);
   await as('m2'); await view('gtDraftHTML');
+  chk('세션장(이기타)에게 👑 — 보컬에는 없음', /👑 기타 이기타/.test(await T('#gtDraft')) && !/👑 보컬/.test(await T('#gtDraft')));
   chk('멤버: 결과에 보컬 이름 공개 + 내 팀 강조', /오보컬/.test(await T('#gtDraft')) && /김기타/.test(await T('#gtDraft .ops-team.mine')));
   await shot('dr-member-done');
 
@@ -167,6 +168,10 @@ const day = (n) => new Date(Date.now() + n * 86400e3).toLocaleDateString('en-CA'
   await p.fill('#rsRows .ops-q:nth-child(1) input[type=time]', '13:00');
   await p.click('#rsAddRow');
   await p.fill('#rsRows .ops-q:nth-child(2) input[type=time]', '14:00'); await p.selectOption('#rsRows .ops-q:nth-child(2) select:nth-of-type(2)', 't1');
+  await p.evaluate(() => { state.teams.push({ id: 't2', name: '팀 오보컬', songs: [{ title: '곡A' }, { title: '곡B' }], members: [{ session: '보컬', memberId: 'm8' }] }); });
+  await p.click('#rsFromTeams');
+  chk('팀 목록에서 가져오기: 없는 팀만 공연 줄로 · 연습곡은 메모', await p.evaluate(() => { const r = state.opsRsRows; return r.length === 4 && r[2].team_id === 't1' && r[3].team_id === 't2' && r[3].kind === 'show' && r[3].note === '곡A, 곡B'; }));
+  await p.evaluate(() => { state.opsRsRows.splice(2, 2); document.getElementById('rsRows').innerHTML = _rsEditRowsHTML(); });
   await shot('rs-admin-form');
   await p.click('#rsPubBtn'); await w();
   chk('시간표 공개 저장(2줄) + 푸시 요청', sheets.length === 1 && sheets[0].status === 'published' && sheets[0].rows.length === 2 && sheets[0].rows[1].team_id === 't1' && api.some(x => x.action === 'member_push' && x.kind === 'sheet' && x.changed === false));

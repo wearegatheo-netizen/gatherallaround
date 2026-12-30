@@ -332,6 +332,13 @@ export function mevCleanAnswers(fields, data) {
     }
     return { data: out };
 }
+// 프로필 음악 취향(문자열 JSON·객체, 값은 글자·배열) → 보컬 카드에 미리 채울 글자
+export function tasteCard(raw) {
+    let mt = raw; if (typeof mt === 'string') { try { mt = JSON.parse(mt); } catch { mt = { artists: mt }; } }
+    if (!mt || typeof mt !== 'object') return { genre: '', artists: '' };
+    const flat = (v) => (Array.isArray(v) ? v : String(v == null ? '' : v).split(',')).map(x => String((x && (x.name || x.title)) || x || '').trim()).filter(Boolean).join(', ');
+    return { genre: opsTxt(flat(mt.genres || mt.genre), 30), artists: opsTxt(flat(mt.artists), 80) };
+}
 const RS_KINDS = ['gather', 'rehearsal', 'show', 'booth', 'etc'];
 // 시간표 줄 정리 + 「바뀐 줄」 표시: 공개된 시간표를 고치면 달라진 줄에 ch(바뀐 시각)를 남긴다
 export function rsCleanRows(arr, oldRows, mark) {
@@ -431,7 +438,11 @@ async function opsAction(env, action, body, actors, meta) {
             const draft = (await J(w))[0]; if (!draft) return fail();
             // 보컬 번호는 무작위(이름을 가릴 때 가입 순서로 짐작하지 못하게)
             const order = leads.map((m, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [order[i], order[j]] = [order[j], order[i]]; }
-            const rows = uniq.map(m => { const li = leads.indexOf(m); return { draft_id: draft.id, profile_id: String(m.profile_id), session: m.session, is_lead: li >= 0, no: li >= 0 ? order[li] + 1 : null, genre: '', artists: '', picks: [], team_no: null }; });
+            // 보컬 카드는 프로필에 적어 둔 음악 취향으로 미리 채운다(보컬이 고칠 수 있음)
+            const lids = leads.map(m => String(m.profile_id)).filter(isUuid);
+            const tp = lids.length ? await J(await sbFetch(env, `profiles?select=id,music_taste&id=in.(${lids.join(',')})`)) : [];
+            const taste = new Map(tp.map(p => [String(p.id), tasteCard(p.music_taste)]));
+            const rows = uniq.map(m => { const li = leads.indexOf(m); const t = (li >= 0 && taste.get(String(m.profile_id))) || { genre: '', artists: '' }; return { draft_id: draft.id, profile_id: String(m.profile_id), session: m.session, is_lead: li >= 0, no: li >= 0 ? order[li] + 1 : null, genre: t.genre, artists: t.artists, picks: [], team_no: null }; });
             const mw = await post('team_draft_members', rows, 'return=minimal');
             if (!mw.ok) { await del(`team_drafts?id=eq.${draft.id}`); return fail(); }
             return [200, { ok: true, draft }];
@@ -496,12 +507,16 @@ async function opsAction(env, action, body, actors, meta) {
             let made = 0;
             if (body.create_teams !== false) {
                 const leads = members.filter(m => m.is_lead).sort((a, b) => a.no - b.no);
-                const ids = leads.map(m => m.profile_id).filter(isUuid);
-                const profs = ids.length ? await J(await sbFetch(env, `profiles?select=id,name&id=in.(${ids.join(',')})`)) : [];
+                const ids = members.filter(m => m.is_lead || m.team_no).map(m => m.profile_id).filter(isUuid);
+                const profs = ids.length ? await J(await sbFetch(env, `profiles?select=id,name,role&id=in.(${ids.join(',')})`)) : [];
+                const chief = new Set(profs.filter(p => p.role === '세션장').map(p => String(p.id))); // 정기팀 팀장 = 그 팀의 세션장(없으면 팀장 없이 등록 — 팀 목록에서 지정)
                 const nameOf = new Map(profs.map(p => [String(p.id), String(p.name || '').replace(/\(.*?\)/g, '').trim()]));
                 const order = { '보컬': 0, '기타': 1, '베이스': 2, '키보드': 3, '드럼': 4 };
-                const rows = leads.map(l => ({ name: `팀 ${nameOf.get(String(l.profile_id)) || l.no + '호'}`, start_date: kstToday(), end_date: opsDate(body.end_date),
-                    members: [{ session: '보컬', memberId: l.profile_id, leader: true }, ...members.filter(m => !m.is_lead && m.team_no === l.no).sort((a, b) => order[a.session] - order[b.session]).map(m => ({ session: m.session, memberId: m.profile_id }))] }));
+                const rows = leads.map(l => {
+                    const ms = [{ session: '보컬', memberId: l.profile_id }, ...members.filter(m => !m.is_lead && m.team_no === l.no).sort((a, b) => order[a.session] - order[b.session]).map(m => ({ session: m.session, memberId: m.profile_id }))];
+                    const ld = ms.find(x => chief.has(String(x.memberId))); if (ld) ld.leader = true;
+                    return { name: `팀 ${nameOf.get(String(l.profile_id)) || l.no + '호'}`, start_date: kstToday(), end_date: opsDate(body.end_date), members: ms };
+                });
                 const tw = await post('teams', rows, 'return=minimal');
                 if (!tw.ok) { console.error('tdr_finish 팀 등록 실패:', tw.status, (await tw.text().catch(() => '')).slice(0, 200)); return fail('팀 목록에 등록하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
                 made = rows.length;

@@ -666,7 +666,7 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
 }
 // ── 4l. 운영 도구 3종: 행사 신청 · 팀 배정 · 당일 시간표 ──
 {
-    const { mevCleanFields, mevCleanAnswers, rsCleanRows } = await import('../functions/gatheo-api.js');
+    const { mevCleanFields, mevCleanAnswers, rsCleanRows, tasteCard } = await import('../functions/gatheo-api.js');
     let st, b;
     const mem = { session: await sess('k-member') }, mg = { session: await sess('k-mgr') };
     const EV = '11111111-1111-4111-8111-111111111111', DR = '22222222-2222-4222-8222-222222222222', RS = '33333333-3333-4333-8333-333333333333';
@@ -720,15 +720,17 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     log = []; [st] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: U(1), team_no: 2 }], ...mg }); ok('배정: 보컬은 못 옮김', st === 400);
     log = []; [st, b] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: P.member.id, team_no: 1 }, { profile_id: U(4), team_no: 1 }], ...mg });
     ok('배정: 같은 팀은 한 번에', st === 200 && b.assigned === 2 && log.filter(l => l.method === 'PATCH').length === 1 && last().body.team_no === 1);
-    canned['profiles?select=id,name'] = [{ id: U(1), name: '가수(일반)' }, { id: U(2), name: '나수' }];
+    canned['profiles?select=id,name'] = [{ id: U(1), name: '가수(일반)', role: '일반' }, { id: U(2), name: '나수', role: '일반' }, { id: U(4), name: '드럼', role: '세션장' }];
     log = []; [st, b] = await handle(env, { action: 'tdr_finish', ...mg });
     const tp = log.find(l => l.method === 'POST' && l.path.startsWith('teams'));
-    ok('확정: 보컬마다 팀 등록(보컬 = 팀장) → done', st === 200 && b.teams_created === 2 && tp && tp.body[0].name === '팀 가수' && tp.body[0].members[0].leader === true && tp.body[0].members[1].memberId === U(4) && tp.body[1].members[1].memberId === P.member.id && last().body.status === 'done');
+    ok('확정: 보컬마다 팀 등록 · 팀장 = 그 팀의 세션장(없으면 팀장 없음) → done', st === 200 && b.teams_created === 2 && tp && tp.body[0].name === '팀 가수' && !tp.body[0].members[0].leader && tp.body[0].members[1].memberId === U(4) && tp.body[0].members[1].leader === true && !tp.body[1].members.some(m => m.leader) && tp.body[1].members[1].memberId === P.member.id && last().body.status === 'done');
     log = []; [st, b] = await handle(env, { action: 'tdr_save', title: '2차', roster: [{ profile_id: U(1), session: '보컬' }, { profile_id: U(1), session: '기타' }, { profile_id: U(3), session: '해킹' }], ...mg }); ok('새 배정: 세션 멤버 없으면 400', st === 400);
     canned['team_drafts'] = [{ id: DR, title: '2차' }];
+    canned['profiles?select=id,music_taste'] = [{ id: U(1), music_taste: JSON.stringify({ genres: ['록', '인디음악'], artists: [{ name: '실리카겔' }, '새소년'] }) }, { id: U(2), music_taste: '그냥 글자' }];
+    ok('음악 취향 → 카드 글자', tasteCard({ genre: '팝', artists: 'a, b' }).genre === '팝' && tasteCard(null).artists === '' && tasteCard('x').artists === 'x');
     log = []; [st, b] = await handle(env, { action: 'tdr_save', title: '2차', roster: [{ profile_id: U(1), session: '보컬' }, { profile_id: U(2), session: '보컬' }, { profile_id: U(3), session: '기타' }], ...mg });
     const mr = (log.find(l => l.path.startsWith('team_draft_members')) || {}).body || [];
-    ok('새 배정: 보컬에 번호(1..N), 세션은 번호 없음', st === 200 && mr.length === 3 && mr.filter(m => m.is_lead).map(m => m.no).sort().join() === '1,2' && mr.find(m => !m.is_lead).no === null);
+    ok('새 배정: 보컬에 번호(1..N), 세션은 번호 없음', st === 200 && mr.length === 3 && mr.filter(m => m.is_lead).map(m => m.no).sort().join() === '1,2' && mr.find(m => !m.is_lead).no === null && mr.find(m => m.profile_id === U(1)).genre === '록, 인디음악' && mr.find(m => m.profile_id === U(1)).artists === '실리카겔, 새소년' && mr.find(m => m.profile_id === U(2)).artists === '그냥 글자' && mr.find(m => !m.is_lead).genre === '');
 
     // 당일 시간표
     const old = [{ id: 'a', t: '13:00', e: '', kind: 'gather', label: '집합', team_id: '', note: '' }, { id: 'b', t: '14:00', e: '14:30', kind: 'rehearsal', label: '', team_id: 't1', note: '' }];
