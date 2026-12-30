@@ -769,7 +769,7 @@
                     </div>
                     <div class="gforms-submit-row" style="gap:8px;justify-content:flex-end;">
                         <button class="gaa-btn gaa-btn-secondary" onclick="communityToggleCreate()">취소</button>
-                        <button class="gforms-submit" onclick="submitCommunityCreate()">모임 만들기</button>
+                        <button class="gforms-submit" id="ccSubmitBtn" onclick="submitCommunityCreate()">모임 만들기</button>
                     </div>
                 </div>`;
             }
@@ -1136,7 +1136,16 @@
         function addCommunityCreateField() { cmQAdd('cc'); }
         function removeCommunityCreateField(i) { cmQRemove('cc', i); }
 
+        // 이중 제출 방지(2026-12-30 「모임이 두 개 생김」): 사진 업로드·저장을 기다리는 동안 버튼을 다시 누르면 같은 모임이 한 번 더 들어갔다.
         async function submitCommunityCreate() {
+            if (submitCommunityCreate._busy) return;
+            const btn = document.getElementById('ccSubmitBtn');
+            submitCommunityCreate._busy = true;
+            if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = '만드는 중…'; }
+            try { await _submitCommunityCreate(); }
+            finally { submitCommunityCreate._busy = false; const b = document.getElementById('ccSubmitBtn'); if (b) { b.disabled = false; b.textContent = b.dataset.label || '모임 만들기'; } }
+        }
+        async function _submitCommunityCreate() {
             const title = document.getElementById('cc_title').value.trim();
             const openEnded = !!document.getElementById('cc_open')?.checked; // 상시 모집 — 날짜·시간 없음
             const date = openEnded ? '' : document.getElementById('cc_date').value;
