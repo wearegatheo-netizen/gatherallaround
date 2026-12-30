@@ -130,7 +130,7 @@ const blockCall = () => calls.find(c => c.url.endsWith('/time_blocks') && c.meth
   chk('app_apply: 같은 연락처 중복 409(숫자 기준)', r.status === 409 && r.error === 'dup' && !calls.some(c => c.method === 'POST' && c.url.includes('community_applications')));
   r = await j(await run({ action: 'app_apply', meeting_id: MID, name: ' 새사람 ', phone: '010-2222-3333', form_data: { 세션: '기타' } }));
   const ins = calls.find(c => c.method === 'POST' && c.url.includes('community_applications'));
-  chk('app_apply: 저장', r.ok && r.id === 'new1' && JSON.parse(ins.body).applicant_name === '새사람' && JSON.parse(ins.body).applicant_email === null && JSON.parse(ins.body).meeting_id === MID);
+  chk('app_apply: 저장', r.ok && r.id === 'new1' && JSON.parse(ins.body).applicant_name === '새사람' && JSON.parse(ins.body).status === 'pending' && JSON.parse(ins.body).applicant_email === null && JSON.parse(ins.body).meeting_id === MID);
   r = await j(await run({ action: 'app_apply', meeting_id: MID, name: '', phone: '1' })); chk('app_apply: 형식 400', r.status === 400);
   mockFetch([['community_applications?select=*&applicant_name=eq.', { method: 'GET', body: [APP(), APP({ id: 'other', applicant_phone: '010-0000-0000' })] }]]);
   r = await j(await run({ action: 'app_mine', name: '김신청', phone: '010 1234 5678' }));

@@ -34,8 +34,10 @@ create table if not exists public.team_drafts (
     deadline   date,
     status     text not null default 'leads' check (status in ('leads', 'picks', 'assign', 'done')),
     hide_vocal boolean not null default true,
+    leaders    jsonb not null default '{}'::jsonb,  -- {팀 번호: 팀장 profile_id} 운영진이 직접 정한 팀만(없으면 세션장)
     created_at timestamptz not null default now()
 );
+alter table public.team_drafts add column if not exists leaders jsonb not null default '{}'::jsonb;
 create table if not exists public.team_draft_members (
     draft_id   uuid not null references public.team_drafts(id) on delete cascade,
     profile_id text not null,

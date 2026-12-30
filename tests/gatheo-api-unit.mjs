@@ -720,10 +720,16 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     log = []; [st] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: U(1), team_no: 2 }], ...mg }); ok('배정: 보컬은 못 옮김', st === 400);
     log = []; [st, b] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: P.member.id, team_no: 1 }, { profile_id: U(4), team_no: 1 }], ...mg });
     ok('배정: 같은 팀은 한 번에', st === 200 && b.assigned === 2 && log.filter(l => l.method === 'PATCH').length === 1 && last().body.team_no === 1);
+    log = []; [st] = await handle(env, { action: 'tdr_leader', team_no: 1, profile_id: U(1), ...mem }); ok('팀장 지정: 멤버 403', st === 403 && !log.some(l => l.method === 'PATCH'));
+    log = []; [st] = await handle(env, { action: 'tdr_leader', team_no: 1, profile_id: U(2), ...mg }); ok('팀장 지정: 다른 팀 사람 400', st === 400 && !log.some(l => l.method === 'PATCH'));
+    log = []; [st, b] = await handle(env, { action: 'tdr_leader', team_no: 2, profile_id: U(2), ...mg }); ok('팀장 지정: 그 팀 보컬로', st === 200 && b.leaders['2'] === U(2) && last().body.leaders['2'] === U(2));
+    canned['team_drafts?select'] = [{ ...draft, status: 'assign', leaders: { 2: U(2) } }];
+    log = []; [st, b] = await handle(env, { action: 'tdr_leader', team_no: 2, profile_id: '', ...mg }); ok('팀장 지정: 비우면 자동으로', st === 200 && !('2' in b.leaders));
+    [st, b] = await handle(env, { action: 'tdr_state', ...mem }); ok('가리는 동안 멤버에게 팀장 안 줌', st === 200 && b.draft.leaders === undefined);
     canned['profiles?select=id,name'] = [{ id: U(1), name: '가수(일반)', role: '일반' }, { id: U(2), name: '나수', role: '일반' }, { id: U(4), name: '드럼', role: '세션장' }];
     log = []; [st, b] = await handle(env, { action: 'tdr_finish', ...mg });
     const tp = log.find(l => l.method === 'POST' && l.path.startsWith('teams'));
-    ok('확정: 보컬마다 팀 등록 · 팀장 = 그 팀의 세션장(없으면 팀장 없음) → done', st === 200 && b.teams_created === 2 && tp && tp.body[0].name === '팀 가수' && !tp.body[0].members[0].leader && tp.body[0].members[1].memberId === U(4) && tp.body[0].members[1].leader === true && !tp.body[1].members.some(m => m.leader) && tp.body[1].members[1].memberId === P.member.id && last().body.status === 'done');
+    ok('확정: 보컬마다 팀 등록 · 팀장 = 그 팀의 세션장(없으면 팀장 없음) → done', st === 200 && b.teams_created === 2 && tp && tp.body[0].name === '팀 가수' && !tp.body[0].members[0].leader && tp.body[0].members[1].memberId === U(4) && tp.body[0].members[1].leader === true && tp.body[1].members[0].leader === true && tp.body[1].members.filter(m => m.leader).length === 1 && !tp.body[1].members.slice(1).some(m => m.leader) && tp.body[1].members[1].memberId === P.member.id && last().body.status === 'done');
     log = []; [st, b] = await handle(env, { action: 'tdr_save', title: '2차', roster: [{ profile_id: U(1), session: '보컬' }, { profile_id: U(1), session: '기타' }, { profile_id: U(3), session: '해킹' }], ...mg }); ok('새 배정: 세션 멤버 없으면 400', st === 400);
     canned['team_drafts'] = [{ id: DR, title: '2차' }];
     canned['profiles?select=id,music_taste'] = [{ id: U(1), music_taste: JSON.stringify({ genres: ['록', '인디음악'], artists: [{ name: '실리카겔' }, '새소년'] }) }, { id: U(2), music_taste: '그냥 글자' }];

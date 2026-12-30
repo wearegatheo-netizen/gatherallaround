@@ -40,6 +40,7 @@ const day = (n) => new Date(Date.now() + n * 86400e3).toLocaleDateString('en-CA'
     if (a === 'tdr_pick') { const me = dm.find(m => m.profile_id === who); if (!me || me.is_lead || draft.status !== 'picks') return send(409, { ok: false, message: '지망 선택 기간이 아닙니다.' }); me.picks = b.picks; return send(200, { ok: true }); }
     if (a === 'tdr_status') { if (!mgr) return send(403, { ok: false }); draft.status = b.status; return send(200, { ok: true }); }
     if (a === 'tdr_assign') { if (!mgr) return send(403, { ok: false }); b.items.forEach(it => { dm.find(m => m.profile_id === it.profile_id).team_no = it.team_no; }); return send(200, { ok: true, assigned: b.items.length }); }
+    if (a === 'tdr_leader') { if (!mgr) return send(403, { ok: false }); draft.leaders = { ...(draft.leaders || {}) }; if (b.profile_id) draft.leaders[b.team_no] = b.profile_id; else delete draft.leaders[b.team_no]; return send(200, { ok: true, leaders: draft.leaders }); }
     if (a === 'tdr_finish') { if (!mgr) return send(403, { ok: false }); draft.status = 'done'; dm.filter(m => m.is_lead).forEach(l => teams.push(l.no)); return send(200, { ok: true, teams_created: teams.length }); }
     if (a === 'tdr_delete') { draft = null; dm = []; return send(200, { ok: true }); }
     if (a === 'rs_list') return send(200, { ok: true, mgr, sheets: mgr ? sheets : sheets.filter(s => s.status === 'published'), lates: mgr ? lates : lates.filter(l => l.profile_id === who) });
@@ -150,6 +151,8 @@ const day = (n) => new Date(Date.now() + n * 86400e3).toLocaleDateString('en-CA'
   const tn = (id) => dm.find(m => m.profile_id === id).team_no;
   chk('자동 배정: 1지망 우선 · 자리가 차면 2지망(드럼 둘이 갈림) · 기타는 팀당 2명', tn('m2') === 1 && tn('m3') === 1 && tn('m4') === 2 && tn('m5') === 1 && [tn('m6'), tn('m7')].sort().join() === '1,2', JSON.stringify(dm.map(m => [m.profile_id, m.team_no])));
   chk('빈 자리 표시', /빈 자리: 베이스/.test(await T('#drAdmin')) && /미배정 0명/.test(await T('#drLeft')));
+  await p.selectOption('#drAdmin select[data-team="1"]', 'm3'); await w();
+  chk('팀장 지정: 고른 사람에게 👑 · 선택 유지', draft.leaders && draft.leaders[1] === 'm3' && await p.evaluate(() => { const t = document.querySelector('#drAdmin select[data-team="1"]'); return t.value === 'm3' && [...t.closest('.ops-team').querySelectorAll('.ops-pill')].filter(x => /👑/.test(x.textContent)).length === 1 && /👑/.test([...t.closest('.ops-team').querySelectorAll('.ops-pill')].find(x => x.title !== undefined && /👑/.test(x.textContent)).textContent); }));
   await shot('dr-admin-assign');
   await p.click('#drAdmin .ops-team >> text=김기타');
   await p.selectOption('#drMoveSel', '2'); await p.click('#drMoveBtn'); await w();

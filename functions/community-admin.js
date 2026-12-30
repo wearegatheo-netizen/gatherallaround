@@ -248,8 +248,11 @@ export async function handleApplications(env, body) {
         const fd = body.form_data && typeof body.form_data === 'object' && !Array.isArray(body.form_data) ? body.form_data : {};
         if (JSON.stringify(fd).length > 20000) return bad('답변이 너무 깁니다.');
         const email = String(body.email || '').trim().slice(0, 120) || null;
-        const ins = await sbFetch(env, 'community_applications?select=id', { method: 'POST', headers: { Prefer: 'return=representation' },
-            body: JSON.stringify({ meeting_id: mid, applicant_name: name, applicant_email: email, applicant_phone: phoneRaw, form_data: fd }) });
+        // 새 신청은 항상 「확인 대기」 — DB 기본값에 기대지 않고 서버가 적는다(2026-12-31 「신청이 오면 자동 승인」).
+        const base = { meeting_id: mid, applicant_name: name, applicant_email: email, applicant_phone: phoneRaw, form_data: fd };
+        const post = (row) => sbFetch(env, 'community_applications?select=id', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+        let ins = await post({ ...base, status: 'pending' });
+        if (!ins.ok && /status/.test(await ins.clone().text().catch(() => ''))) ins = await post(base); // status 칸이 없는 옛 DB
         if (!ins.ok) {
             const e = await ins.json().catch(() => ({}));
             if (e.code === '23505') return [409, { ok: false, error: 'dup', message: '이미 신청하셨습니다.' }];

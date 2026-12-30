@@ -2429,6 +2429,9 @@
         const opsToday = () => new Date().toLocaleDateString('en-CA');
         const opsName = (id) => { const m = (state.cachedMembers || []).find(x => String(x.id) === String(id)); return m ? m.name : '(탈퇴한 멤버)'; };
         const opsIsChief = (id) => { const m = (state.cachedMembers || []).find(x => String(x.id) === String(id)); return !!m && m.role === '세션장'; }; // 정기팀 팀장 = 세션장
+        // 그 팀의 팀장: 운영진이 정한 사람(draft.leaders[번호]) → 없으면 팀원 중 세션장 → 없으면 없음. ids = 보컬 먼저·세션 순
+        const opsTeamLeader = (dr, no, ids) => { const pick = dr && dr.leaders && dr.leaders[no] ? String(dr.leaders[no]) : ''; const list = (ids || []).map(String);
+            return (pick && list.includes(pick) ? pick : '') || list.find(opsIsChief) || ''; };
         const opsWon = (n) => (Number(n) > 0 ? Number(n).toLocaleString('ko-KR') + '원' : '무료');
         const opsDday = (d) => { if (!d) return null; return Math.round((new Date(d + 'T00:00:00') - new Date(opsToday() + 'T00:00:00')) / 86400000); };
         function opsMsg(out, fallback) { return (out && out.message) || (out && out.down ? '아직 준비 중인 기능입니다. 운영진에게 문의해주세요.' : fallback || '처리하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
@@ -2547,7 +2550,7 @@
             if (dr.status === 'done') {
                 const byTeam = (no) => (d.teams || []).filter(t => t.team_no === no).sort((a, b) => TEAM_SESSIONS.indexOf(a.session) - TEAM_SESSIONS.indexOf(b.session));
                 const myNo = me ? (me.is_lead ? me.no : me.team_no) : null;
-                return head + `<p class="ops-note">팀이 정해졌어요. 팀 목록에도 등록돼 있습니다.</p>${leads.map(l => `<div class="ops-team${myNo === l.no ? ' mine' : ''}"><b>${l.no}번 팀 · ${escapeHtml(l.genre || '')}</b>${byTeam(l.no).map(t => `<span>${opsIsChief(t.profile_id) ? '👑 ' : ''}${escapeHtml(t.session)} ${escapeHtml(opsName(t.profile_id))}</span>`).join('')}</div>`).join('')}</div>`;
+                return head + `<p class="ops-note">팀이 정해졌어요. 팀 목록에도 등록돼 있습니다.</p>${leads.map(l => `<div class="ops-team${myNo === l.no ? ' mine' : ''}"><b>${l.no}번 팀 · ${escapeHtml(l.genre || '')}</b>${(() => { const tm = byTeam(l.no), ld = opsTeamLeader(dr, l.no, tm.map(t => t.profile_id)); return tm.map(t => `<span>${ld === String(t.profile_id) ? '👑 ' : ''}${escapeHtml(t.session)} ${escapeHtml(opsName(t.profile_id))}</span>`).join(''); })()}</div>`).join('')}</div>`;
             }
             if (!me) return head + `<p class="ops-note">이번 배정 대상이 아니에요. 참여하고 싶으면 운영진에게 말씀해주세요.</p></div>`;
             if (dr.status === 'leads') {
@@ -2768,14 +2771,16 @@
                     <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="drNextBtn" onclick="opsDraftStatus('assign')">지망 마감 · 배정하기</button>${todo.length ? `<button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="${copy(todo, '미제출')}">미제출 ${todo.length}명 이름 복사</button>` : ''}<button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-xs" onclick="opsDraftStatus('leads')">‹ 이전 단계</button>${del}</div></div>`;
             }
             const pk = (m) => (m.picks || []).length ? (m.picks || []).join('→') : '지망 없음';
-            const chip = (m) => `<button type="button" class="ops-pill${m.team_no && (m.picks || [])[0] !== m.team_no ? ' alt' : ''}" title="지망 ${pk(m)}" onclick="${dr.status === 'done' ? '' : `opsDraftMove('${m.profile_id}')`}">${opsIsChief(m.profile_id) ? '👑 ' : ''}${escapeHtml(m.session)} ${escapeHtml(opsName(m.profile_id))}<small>${pk(m)}</small></button>`;
+            const chip = (m, ld) => `<button type="button" class="ops-pill${m.team_no && (m.picks || [])[0] !== m.team_no ? ' alt' : ''}" title="지망 ${pk(m)}" onclick="${dr.status === 'done' ? '' : `opsDraftMove('${m.profile_id}')`}">${ld && String(m.profile_id) === ld ? '👑 ' : ''}${escapeHtml(m.session)} ${escapeHtml(opsName(m.profile_id))}<small>${pk(m)}</small></button>`;
             const board = leads.map(l => { const mine = sess.filter(m => m.team_no === l.no).sort((a, b) => TEAM_SESSIONS.indexOf(a.session) - TEAM_SESSIONS.indexOf(b.session));
                 const lack = TEAM_SESSIONS.filter(s => s !== '보컬' && !mine.some(m => m.session === s));
-                const noChief = !opsIsChief(l.profile_id) && !mine.some(m => opsIsChief(m.profile_id));
-                return `<div class="ops-team"><b>${l.no}번 · ${opsIsChief(l.profile_id) ? '👑 ' : ''}보컬 ${escapeHtml(opsName(l.profile_id))} · ${escapeHtml(l.genre || '')}</b>${mine.map(chip).join('')}${lack.length ? `<small class="lack">빈 자리: ${lack.join(', ')}</small>` : ''}${noChief ? '<small class="lack nochief">세션장 없음 — 팀장 없이 등록됩니다</small>' : ''}</div>`; }).join('');
+                const all = [l, ...mine], ld = opsTeamLeader(dr, l.no, all.map(m => m.profile_id));
+                const picked = dr.leaders && dr.leaders[l.no] && all.some(m => String(m.profile_id) === String(dr.leaders[l.no])) ? String(dr.leaders[l.no]) : '';
+                const ldSel = dr.status === 'done' ? '' : `<label class="ops-leader">팀장<select class="ops-in" data-team="${l.no}" onchange="opsDraftLeader(${l.no}, this.value)"><option value="">자동 (세션장)</option>${all.map(m => `<option value="${m.profile_id}" ${picked === String(m.profile_id) ? 'selected' : ''}>${escapeHtml(m.is_lead ? '보컬' : m.session)} ${escapeHtml(opsName(m.profile_id))}</option>`).join('')}</select></label>`;
+                return `<div class="ops-team"><b>${l.no}번 · ${ld === String(l.profile_id) ? '👑 ' : ''}보컬 ${escapeHtml(opsName(l.profile_id))} · ${escapeHtml(l.genre || '')}</b>${mine.map(m => chip(m, ld)).join('')}${lack.length ? `<small class="lack">빈 자리: ${lack.join(', ')}</small>` : ''}${!ld ? '<small class="lack nochief">팀장 없음 — 세션장이 없어요. 아래에서 지정하거나 팀장 없이 등록됩니다</small>' : ''}${ldSel}</div>`; }).join('');
             const left = sess.filter(m => !m.team_no);
             if (dr.status === 'done') return newBtn + head + board + `<p class="ops-note">배정이 끝나 멤버들에게 공개됐습니다.</p><div class="ops-acts">${del}</div></div>`;
-            return head + `<p class="ops-note">이름을 누르면 팀을 옮길 수 있어요. 노란 테두리 = 1지망이 아닌 팀 · 👑 = 세션장(그 팀의 팀장이 됩니다).</p>${board}
+            return head + `<p class="ops-note">이름을 누르면 팀을 옮길 수 있어요. 노란 테두리 = 1지망이 아닌 팀 · 👑 = 팀장(기본은 그 팀의 세션장, 팀마다 「팀장」 칸에서 바꿀 수 있어요).</p>${board}
                 <div class="ops-team left" id="drLeft"><b>미배정 ${left.length}명</b>${left.map(chip).join('') || '<small>없음</small>'}</div>
                 <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-sm" id="drAutoBtn" onclick="opsDraftAutoRun()">지망대로 자동 배정</button><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="drFinishBtn" onclick="opsDraftFinish()">확정 · 팀 등록</button>
                 <button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-xs" onclick="opsDraftStatus('picks')">‹ 이전 단계</button>${del}</div></div>`;
@@ -2813,9 +2818,15 @@
             if (!out || !out.ok) return showToast(opsMsg(out), 4000);
             gtSheetClose(); await gtOpsLoad(); _opsRe();
         }
+        async function opsDraftLeader(no, pid) {
+            const out = await _gwAction('tdr_leader', { draft_id: state.ops.dr.draft.id, team_no: no, profile_id: pid || '' }, { interactive: true });
+            if (!out || !out.ok) { showToast(opsMsg(out), 5000); return _opsRe(); }
+            state.ops.dr.draft.leaders = out.leaders || {}; _opsRe();
+            showToast(pid ? `${no}번 팀장: ${opsName(pid)}` : `${no}번 팀장: 자동(세션장)`);
+        }
         async function opsDraftFinish() {
             const d = state.ops.dr; const left = (d.members || []).filter(m => !m.is_lead && !m.team_no).length;
-            if (!confirm(`배정을 확정할까요?\n\n· 팀 목록에 팀 ${d.members.filter(m => m.is_lead).length}개가 새로 등록됩니다(팀장 = 그 팀의 세션장, 없으면 팀장 없이).\n· 멤버 전체에게 결과와 보컬 이름이 공개됩니다.${left ? `\n· 미배정 ${left}명은 팀 없이 남습니다.` : ''}\n\n확정한 뒤에는 여기서 고칠 수 없고, 팀 목록에서 직접 수정합니다.`)) return;
+            if (!confirm(`배정을 확정할까요?\n\n· 팀 목록에 팀 ${d.members.filter(m => m.is_lead).length}개가 새로 등록됩니다(팀장 = 지정한 사람, 안 정했으면 그 팀의 세션장, 없으면 팀장 없이).\n· 멤버 전체에게 결과와 보컬 이름이 공개됩니다.${left ? `\n· 미배정 ${left}명은 팀 없이 남습니다.` : ''}\n\n확정한 뒤에는 여기서 고칠 수 없고, 팀 목록에서 직접 수정합니다.`)) return;
             const btn = document.getElementById('drFinishBtn'); if (btn) btn.disabled = true;
             const out = await _gwAction('tdr_finish', { draft_id: d.draft.id }, { interactive: true });
             if (!out || !out.ok) { if (btn) btn.disabled = false; return showToast(opsMsg(out), 5000); }

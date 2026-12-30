@@ -460,7 +460,8 @@ async function opsAction(env, action, body, actors, meta) {
             const leads = members.filter(m => m.is_lead).sort((a, b) => a.no - b.no).map(m => ({ no: m.no, genre: m.genre || '', artists: m.artists || '', profile_id: showWho || String(m.profile_id) === pid ? m.profile_id : undefined }));
             const teams = draft.status === 'done' ? members.filter(m => m.is_lead || m.team_no).map(m => ({ profile_id: m.profile_id, session: m.session, team_no: m.is_lead ? m.no : m.team_no, is_lead: m.is_lead })) : undefined;
             const mine = mineRow ? { session: mineRow.session, is_lead: mineRow.is_lead, no: mineRow.no, genre: mineRow.genre, artists: mineRow.artists, picks: mineRow.picks || [], team_no: draft.status === 'done' || mgr ? mineRow.team_no : undefined } : null;
-            return [200, { ok: true, draft, leads, mine, teams, members: mgr ? members : undefined, mgr: !!mgr }];
+            const outDraft = showWho ? draft : { ...draft, leaders: undefined }; // 가리는 동안은 팀장(보컬일 수 있음)도 안 준다
+            return [200, { ok: true, draft: outDraft, leads, mine, teams, members: mgr ? members : undefined, mgr: !!mgr }];
         }
         if (action === 'tdr_lead') {
             if (!mineRow || !mineRow.is_lead) return [403, { ok: false, error: 'forbidden', message: '이번 배정의 보컬만 작성할 수 있어요.' }];
@@ -484,6 +485,18 @@ async function opsAction(env, action, body, actors, meta) {
             if (!['leads', 'picks', 'assign'].includes(body.status)) return [400, { ok: false, error: 'bad_request' }];
             const row = { status: body.status }; if ('deadline' in body) row.deadline = opsDate(body.deadline);
             const w = await patch(`team_drafts?id=eq.${draft.id}`, row); return w.ok ? [200, { ok: true, status: body.status }] : fail();
+        }
+        // 팀장 지정(운영진): 그 팀의 보컬·팀원 중 한 명, 비우면 자동(세션장)
+        if (action === 'tdr_leader') {
+            if (draft.status === 'done') return [409, { ok: false, error: 'done', message: '확정된 뒤에는 팀 목록의 [팀 수정]에서 바꿔주세요.' }];
+            const tn = Math.floor(Number(body.team_no)); const lid = String(body.profile_id || '');
+            if (!members.some(m => m.is_lead && m.no === tn)) return [400, { ok: false, error: 'bad_request' }];
+            if (lid && !members.some(m => String(m.profile_id) === lid && (m.is_lead ? m.no === tn : m.team_no === tn))) return [400, { ok: false, error: 'not_in_team', message: '그 팀에 배정된 멤버만 팀장으로 정할 수 있어요.' }];
+            const leaders = { ...(draft.leaders && typeof draft.leaders === 'object' ? draft.leaders : {}) };
+            if (lid) leaders[tn] = lid; else delete leaders[tn];
+            const w = await patch(`team_drafts?id=eq.${draft.id}`, { leaders });
+            if (!w.ok) { const t = await w.text().catch(() => ''); return /leaders/.test(t) ? [409, { ok: false, error: 'not_ready', message: '팀장 지정 칸이 아직 없습니다 — 20261230_member_ops.sql 을 다시 실행해주세요.' }] : fail(); }
+            return [200, { ok: true, leaders }];
         }
         if (action === 'tdr_assign') {
             const nos = new Set(members.filter(m => m.is_lead).map(m => m.no));
@@ -514,7 +527,8 @@ async function opsAction(env, action, body, actors, meta) {
                 const order = { '보컬': 0, '기타': 1, '베이스': 2, '키보드': 3, '드럼': 4 };
                 const rows = leads.map(l => {
                     const ms = [{ session: '보컬', memberId: l.profile_id }, ...members.filter(m => !m.is_lead && m.team_no === l.no).sort((a, b) => order[a.session] - order[b.session]).map(m => ({ session: m.session, memberId: m.profile_id }))];
-                    const ld = ms.find(x => chief.has(String(x.memberId))); if (ld) ld.leader = true;
+                    const pickId = draft.leaders && draft.leaders[l.no] ? String(draft.leaders[l.no]) : ''; // 운영진이 정한 팀장 먼저, 없으면 세션장
+                    const ld = ms.find(x => pickId && String(x.memberId) === pickId) || ms.find(x => chief.has(String(x.memberId))); if (ld) ld.leader = true;
                     return { name: `팀 ${nameOf.get(String(l.profile_id)) || l.no + '호'}`, start_date: kstToday(), end_date: opsDate(body.end_date), members: ms };
                 });
                 const tw = await post('teams', rows, 'return=minimal');
