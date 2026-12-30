@@ -1,5 +1,5 @@
 // /gatheo-api 단위 테스트 — fetch 를 가짜로 바꿔 신원·규칙·PostgREST 변환을 검사한다.  node tests/gatheo-api-unit.mjs
-import { actCleanAnswer, handle, signSession, verifySession, parseCalls, buildQuery, makeActor } from '../functions/gatheo-api.js';
+import { actCleanAnswer, actMainSession, handle, signSession, verifySession, parseCalls, buildQuery, makeActor } from '../functions/gatheo-api.js';
 
 const env = { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_ROLE_KEY: 'service-key' };
 let pass = 0, fail = 0;
@@ -652,6 +652,14 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     ok('조사 열기: 운영 총괄 · 팀 수 범위 · 확정은 따로', st === 200 && ts.body[0].teams.regular === 5 && ts.body[0].teams.beginner === 2 && !('status' in ts.body[0]));
     log = []; [st, b] = await handle(env, { action: 'act_confirm', ...mg }); ok('확정: 세션장 403', st === 403 && !log.some(l => l.method === 'PATCH'));
     log = []; [st, b] = await handle(env, { action: 'act_confirm', ...sup }); ok('확정: 운영 총괄', st === 200 && b.status === 'confirmed' && log.some(l => l.method === 'PATCH' && l.body.status === 'confirmed'));
+    ok('메인 세션 계산', actMainSession('기타, 보컬', '보컬') === '보컬, 기타' && actMainSession('기타', '기타') === null && actMainSession('', '드럼') === '드럼' && actMainSession('기타, 드럼', '베이스') === '베이스, 기타, 드럼' && actMainSession('기타', '트럼펫') === null);
+    delete canned['activity_members?select']; // 앞의 넓은 키가 먼저 걸리지 않게
+    canned['activity_members?select=profile_id,session'] = [{ profile_id: P.member.id, session: '베이스' }, { profile_id: P.mgr.id, session: '기타' }, { profile_id: 'not-a-uuid', session: '드럼' }];
+    canned['profiles?select=id,instruments'] = [{ id: P.member.id, instruments: '키보드, 베이스' }, { id: P.mgr.id, instruments: '기타' }];
+    log = []; [st, b] = await handle(env, { action: 'act_confirm', ...sup });
+    const pp = log.filter(l => l.method === 'PATCH' && l.path.startsWith('profiles?'));
+    ok('확정: 배치 세션이 메인 세션으로(다른 사람만 · 원래 세션은 뒤에)', st === 200 && b.sessions_changed === 1 && pp.length === 1 && pp[0].path === `profiles?id=eq.${P.member.id}` && pp[0].body.instruments === '베이스, 키보드');
+    log = []; [st, b] = await handle(env, { action: 'act_confirm', confirmed: false, ...sup }); ok('확정 취소: 프로필은 안 건드림', st === 200 && b.status === 'closed' && !log.some(l => l.path.startsWith('profiles?') && l.method === 'PATCH'));
     canned = { 'activity_terms?select': () => json({ message: 'no' }, 404) };
     [st, b] = await handle(env, { action: 'act_state', ...mem }); ok('활동 조사: 표 없음 → missing', st === 200 && b.missing === true);
     canned = {};

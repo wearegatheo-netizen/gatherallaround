@@ -2319,13 +2319,19 @@
         }
         async function gtActConfirm(on, btn) {
             if (!isSuper() || (btn && btn.disabled)) return;
-            if (!confirm(on ? '지금 배치표를 확정할까요?\n확정하면 멤버 전체가 배치표를 볼 수 있고, 멤버 목록에 구분이 표시됩니다.' : '확정을 취소할까요?\n배치표가 다시 멤버에게 보이지 않게 됩니다.')) return;
+            // 확정하면 배치표의 세션이 메인 세션(프로필 세션의 첫 번째)이 된다 — 누가 바뀌는지 미리 보여 준다
+            const byId = {}; (state.cachedMembers || []).forEach(m => { byId[String(m.id)] = m; });
+            const moves = on ? (state.activity.board || []).filter(r => r.category && r.session && byId[String(r.profile_id)])
+                .map(r => { const m = byId[String(r.profile_id)]; const cur = String(m.instruments || '').split(',')[0].trim(); return cur === r.session ? null : `${m.name}: ${cur || '없음'} → ${r.session}`; }).filter(Boolean) : [];
+            const moveText = moves.length ? `\n\n메인 세션이 바뀌는 멤버 ${moves.length}명\n${moves.slice(0, 12).join('\n')}${moves.length > 12 ? `\n외 ${moves.length - 12}명` : ''}\n(원래 세션은 부세션으로 남습니다)` : '';
+            if (!confirm(on ? `지금 배치표를 확정할까요?\n확정하면 멤버 전체가 배치표를 볼 수 있고, 멤버 목록에 구분이 표시됩니다.${moveText}` : '확정을 취소할까요?\n배치표가 다시 멤버에게 보이지 않게 됩니다. (바뀐 메인 세션은 되돌아가지 않습니다)')) return;
             btn.disabled = true;
             let out = null;
             try { out = await _gwAction('act_confirm', { term_id: state.activity.term.id, confirmed: on }, { interactive: true }); } catch (e) { console.error('act_confirm 실패:', e); }
             btn.disabled = false;
             if (!out || !out.ok) return _actAdminMsg((out && out.message) || '처리하지 못했습니다.');
-            showToast(on ? '확정했습니다. 멤버에게 공개됩니다.' : '확정을 취소했습니다.');
+            showToast(on ? `확정했습니다. 멤버에게 공개됩니다.${out.sessions_changed ? ` 메인 세션 ${out.sessions_changed}명 변경.` : ''}${out.sessions_left ? ` ${out.sessions_left}명은 아직 — 확정을 한 번 더 눌러주세요.` : ''}` : '확정을 취소했습니다.', 5000);
+            if (on && out.sessions_changed) { try { state.cachedMembers = (await fetchMembers() || []).filter(m => m.status === 'approved'); } catch (_) {} }
             renderGatheOAdmin();
         }
         async function _actPlace(items) {
