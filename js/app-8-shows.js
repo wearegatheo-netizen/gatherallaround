@@ -1254,18 +1254,26 @@
             const when = d && !isNaN(d) ? `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일(${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]}) ${d.getHours()}시${d.getMinutes() ? ` ${d.getMinutes()}분` : ''}` : '0000년 0월 0일(요일) 00시';
             const place = [v.venue, v.addr].filter(Boolean).join(' · ') || '공연장 이름 (주소)';
             const price = v.price === '' || v.price == null ? '사전 예매 00,000원 / 현장 00,000원' : (Number(v.price) > 0 ? `${Number(v.price).toLocaleString()}원` : '무료');
+            const paid = !(v.price !== '' && v.price != null && Number(v.price) === 0);
             return `<h2>${e(v.title || '공연을 한 줄로 소개하는 문구')}</h2>
 <p>어떤 공연인지 두세 줄로 소개해 주세요. (공연의 콘셉트, 이런 분께 추천해요 등)</p>
 <h3>공연 안내</h3>
 <ul><li>일시 : ${e(when)}</li><li>장소 : ${e(place)}</li><li>티켓 : ${e(price)}</li><li>입장 : 공연 00분 전부터</li></ul>
 <h3>공연팀</h3>
-<p><strong>팀 이름</strong> · @인스타그램<br>멤버 : 보컬 OOO, 기타 OOO, 베이스 OOO, 드럼 OOO<br>팀을 한 줄로 소개해 주세요.</p>
-<p><strong>팀 이름</strong> · @인스타그램<br>멤버 : 보컬 OOO, 기타 OOO, 베이스 OOO, 드럼 OOO<br>팀을 한 줄로 소개해 주세요.</p>
+<p><strong>팀 이름</strong> · @인스타그램<br>멤버 : 보컬 OOO, 기타 OOO, 베이스 OOO, 키보드 OOO, 드럼 OOO<br>팀을 한 줄로 소개해 주세요.</p>
+<p><strong>팀 이름</strong> · @인스타그램<br>멤버 : 보컬 OOO, 기타 OOO, 베이스 OOO, 키보드 OOO, 드럼 OOO<br>팀을 한 줄로 소개해 주세요.</p>
 <h3>SET LIST</h3>
 <p><strong>팀 이름 [00:00 - 00:00]</strong><br>가수 - 곡 제목<br>가수 - 곡 제목<br>가수 - 곡 제목</p>
 <p><strong>팀 이름 [00:00 - 00:00]</strong><br>가수 - 곡 제목<br>가수 - 곡 제목<br>가수 - 곡 제목</p>
 <h3>관람 안내</h3>
-<ul><li>스탠딩/좌석 여부, 음료 포함 여부를 적어 주세요.</li><li>주차·반입 금지 물품 등 알아 둘 점을 적어 주세요.</li><li>문의 : @인스타그램</li></ul>`;
+<p><strong>예매 · 입장</strong></p>
+<ul><li>${paid ? '예매 후 안내된 계좌로 입금하면 확인 뒤 예매가 확정돼요.' : '무료 공연이라 예매하면 바로 확정돼요.'}</li><li>예매한 티켓은 공연 예매 화면의 [내 티켓 조회]에서 예매번호와 연락처로 볼 수 있어요.</li><li>입장할 때 티켓의 QR 코드를 보여 주세요. 여러 장을 예매했다면 한 장씩 따로 입장할 수 있어요.</li><li>입장은 공연 00분 전부터 시작해요. 공연이 시작된 뒤에는 입장이 늦어질 수 있어요.</li><li>못 오게 되면 티켓 화면에서 다른 분께 양도할 수 있어요(입금이 확정된 티켓, 공연 시작 전까지).</li><li>현장 예매는 자리가 남았을 때만 가능해요. (현장 가격 00,000원)</li></ul>
+<p><strong>공연장 이용</strong></p>
+<ul><li>스탠딩 공연이에요. / 좌석은 자유석이에요. (해당하는 쪽만 남겨 주세요)</li><li>티켓에 음료 1잔이 포함돼 있어요. (포함되지 않으면 이 줄을 지워 주세요)</li><li>음료·굿즈 등 현장 판매품은 일찍 소진될 수 있어요.</li><li>공연장 안 화장실이 좁을 수 있으니 미리 다녀오시는 걸 권해요.</li><li>외부 음식물 반입은 어려워요.</li><li>사진·영상 촬영은 자유롭게 하셔도 돼요. 다른 관객의 관람을 가리지 않게만 부탁드려요.</li></ul>
+<p><strong>오시는 길 · 주차</strong></p>
+<ul><li>가까운 역 : OO역 0번 출구에서 걸어서 0분</li><li>지도 앱 검색어 : 「${e(v.venue || '공연장 이름')}」</li><li>건물 안에는 주차할 수 없어요. 가까운 공영주차장을 이용해 주세요.</li></ul>
+<p><strong>문의</strong></p>
+<ul><li>공연 문의 : 인스타그램 @계정</li></ul>`;
         }
         function evDescTemplate() {
             const el = document.getElementById('evDescRte'); if (!el) return;

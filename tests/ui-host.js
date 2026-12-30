@@ -206,7 +206,7 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
       set('evStartsAt', '2099-12-24T19:30'); set('evVenue', '클럽 테스트'); set('evPrice', '15000');
       evDescTemplate(); const txt = el.textContent, heads = [...el.querySelectorAll('h3')].map(h => h.textContent).join('|'), clean = rteValue('evDescRte');
       keep.forEach(([id, v]) => set(id, v || '')); el.innerHTML = before; return { btn: !!document.getElementById('evDescTplBtn'), txt, heads, cleanOk: /<h3>/.test(clean) && /<li>/.test(clean) }; });
-    chk('공연 소개 [기본 틀 넣기]: 공연 안내·공연팀·SET LIST·관람 안내 + 폼의 일시·장소·가격 채움 + 저장 살균 뒤에도 제목·목록 유지', t.btn && t.heads === '공연 안내|공연팀|SET LIST|관람 안내' && t.txt.includes('2099년 12월 24일') && t.txt.includes('19시 30분') && t.txt.includes('클럽 테스트') && t.txt.includes('15,000원') && t.cleanOk, JSON.stringify({ heads: t.heads, c: t.cleanOk, x: t.txt.slice(0, 120) }));
+    chk('공연 소개 [기본 틀 넣기]: 공연 안내·공연팀·SET LIST·관람 안내 + 폼의 일시·장소·가격 채움 + 저장 살균 뒤에도 제목·목록 유지', t.btn && t.heads === '공연 안내|공연팀|SET LIST|관람 안내' && t.txt.includes('2099년 12월 24일') && t.txt.includes('19시 30분') && t.txt.includes('클럽 테스트') && t.txt.includes('15,000원') && t.txt.includes('키보드 OOO') && t.txt.includes('QR 코드') && t.txt.includes('안내된 계좌로 입금') && t.txt.includes('공영주차장') && t.txt.includes('「클럽 테스트」') && t.cleanOk, JSON.stringify({ heads: t.heads, c: t.cleanOk, x: t.txt.slice(0, 120) }));
   }
   await p.evaluate(() => {
     document.getElementById('evDescRte').innerHTML = '<h2>라인업</h2><p>밴드A · 밴드B</p>';
