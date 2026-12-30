@@ -278,11 +278,12 @@ async function activityAction(env, action, body, actors) {
         const on = body.confirmed !== false;
         const w = await sbFetch(env, `activity_terms?id=eq.${term.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: on ? 'confirmed' : 'closed', confirmed_at: on ? new Date().toISOString() : null }) });
         if (!w.ok) return fail();
+        // 정기·비기너만(자유·휴식은 팀 세션이 정해진 것이 아니라 건드리지 않는다 — 2026-12-30 요청).
         // 확정하면 배치표의 세션이 그 멤버의 메인 세션(프로필 instruments 의 첫 번째)이 된다 — 원래 메인은 뒤로 밀려 부세션으로 남는다.
         // 한 번에 ACT_SESSION_SYNC_MAX 명까지(Workers 요청당 외부 호출 한도) — 넘으면 left 로 알려 주고 다시 확정하면 이어서 바뀐다.
         const changed = []; let left = 0;
         if (on) {
-            const pr = await sbFetch(env, `activity_members?select=profile_id,session&term_id=eq.${term.id}&category=not.is.null&session=not.is.null&limit=2000`);
+            const pr = await sbFetch(env, `activity_members?select=profile_id,session&term_id=eq.${term.id}&category=in.(regular,beginner)&session=not.is.null&limit=2000`);
             const placed = pr.ok ? ((await pr.json().catch(() => [])) || []) : [];
             const want = new Map(placed.filter(x => isUuid(x.profile_id) && ACT_SESSIONS.includes(x.session)).map(x => [String(x.profile_id), x.session]));
             const ids = [...want.keys()], profs = [];

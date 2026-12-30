@@ -658,7 +658,7 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     canned['profiles?select=id,instruments'] = [{ id: P.member.id, instruments: '키보드, 베이스' }, { id: P.mgr.id, instruments: '기타' }];
     log = []; [st, b] = await handle(env, { action: 'act_confirm', ...sup });
     const pp = log.filter(l => l.method === 'PATCH' && l.path.startsWith('profiles?'));
-    ok('확정: 배치 세션이 메인 세션으로(다른 사람만 · 원래 세션은 뒤에)', st === 200 && b.sessions_changed === 1 && pp.length === 1 && pp[0].path === `profiles?id=eq.${P.member.id}` && pp[0].body.instruments === '베이스, 키보드');
+    ok('확정: 정기·비기너의 배치 세션이 메인 세션으로(다른 사람만 · 원래 세션은 뒤에)', st === 200 && b.sessions_changed === 1 && pp.length === 1 && pp[0].path === `profiles?id=eq.${P.member.id}` && pp[0].body.instruments === '베이스, 키보드' && log.some(l => l.path.includes('category=in.(regular,beginner)')));
     log = []; [st, b] = await handle(env, { action: 'act_confirm', confirmed: false, ...sup }); ok('확정 취소: 프로필은 안 건드림', st === 200 && b.status === 'closed' && !log.some(l => l.path.startsWith('profiles?') && l.method === 'PATCH'));
     canned = { 'activity_terms?select': () => json({ message: 'no' }, 404) };
     [st, b] = await handle(env, { action: 'act_state', ...mem }); ok('활동 조사: 표 없음 → missing', st === 200 && b.missing === true);
