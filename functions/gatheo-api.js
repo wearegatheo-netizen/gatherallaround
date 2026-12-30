@@ -43,7 +43,7 @@ const PERF_INSERT_COLS = ['name', 'phone', 'purpose', 'how_found', 'date', 'star
 
 // 백업 내려받기 대상(운영 총괄 전용) — 로그인 세션·시도 기록·오류 기록처럼 복구에 쓸모없는 표는 뺀다. 사진 파일(Storage)은 포함되지 않는다.
 export const BACKUP_TABLES = ['profiles', 'reservations', 'time_blocks', 'performance_bookings', 'comments', 'notices', 'documents', 'teams',
-    'schedules', 'schedule_attendees', 'schedule_guests', 'polls', 'poll_votes', 'app_settings', 'activity_terms', 'activity_members',
+    'schedules', 'schedule_attendees', 'schedule_guests', 'polls', 'poll_votes', 'app_settings', 'activity_terms', 'activity_members', 'member_events', 'member_event_apps', 'team_drafts', 'team_draft_members', 'run_sheets', 'run_sheet_lates',
     'community_meetings', 'community_applications', 'community_visits',
     'band_members', 'band_comments', 'band_notices', 'band_payments', 'band_rent_reminders', 'band_slot_defs', 'band_slot_claims', 'band_skips', 'band_tickets', 'band_pins', 'band_sms_log',
     'events', 'event_hosts', 'event_host_profiles', 'event_host_members', 'event_host_invites', 'event_co_teams', 'event_co_invites', 'event_tickets', 'event_ticket_seats', 'event_ticket_transfers',
@@ -300,6 +300,259 @@ async function activityAction(env, action, body, actors) {
             }
         }
         return [200, { ok: true, status: on ? 'confirmed' : 'closed', sessions_changed: changed.length, sessions_left: left }];
+    }
+    return [400, { ok: false, error: 'unknown_action' }];
+}
+// ── 게더링 운영 도구 3종(2026-12-30, 마이그레이션 20261230_member_ops.sql) — 행사 신청(mev_) · 팀 배정 도우미(tdr_) · 당일 시간표(rs_) ──
+//   읽기는 승인된 게더링 멤버, 만들기·고치기·배정은 세션장 이상(mgr). 표는 전부 정책 없음(이 함수만 접근).
+const OPS_NOT_READY = '아직 준비 중인 기능입니다. 운영진에게 문의해주세요.';
+const opsTxt = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
+const opsDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+export function mevCleanFields(arr) {
+    const out = [], seen = new Set();
+    for (const f of (Array.isArray(arr) ? arr : []).slice(0, 12)) {
+        const label = opsTxt(f && f.label, 40); if (!label || seen.has(label)) continue; seen.add(label);
+        const type = ['text', 'select', 'check'].includes(f.type) ? f.type : 'text';
+        const row = { label, type, required: f.required === true };
+        if (type === 'select') { row.options = [...new Set((Array.isArray(f.options) ? f.options : []).map(o => opsTxt(o, 30)).filter(Boolean))].slice(0, 12); if (!row.options.length) continue; }
+        out.push(row);
+    }
+    return out;
+}
+// 신청 답 정리 — 문제가 있으면 { error }
+export function mevCleanAnswers(fields, data) {
+    const out = {}; data = data && typeof data === 'object' ? data : {};
+    for (const f of fields || []) {
+        let v = data[f.label];
+        if (f.type === 'check') v = v === true;
+        else if (f.type === 'select') v = (f.options || []).includes(v) ? v : '';
+        else v = opsTxt(v, 200);
+        if (f.required && (v === '' || v === false)) return { error: `「${f.label}」 항목을 채워주세요.` };
+        out[f.label] = v;
+    }
+    return { data: out };
+}
+const RS_KINDS = ['gather', 'rehearsal', 'show', 'booth', 'etc'];
+// 시간표 줄 정리 + 「바뀐 줄」 표시: 공개된 시간표를 고치면 달라진 줄에 ch(바뀐 시각)를 남긴다
+export function rsCleanRows(arr, oldRows, mark) {
+    const old = new Map((Array.isArray(oldRows) ? oldRows : []).map(r => [String(r.id), r]));
+    const hm = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '');
+    const now = new Date().toISOString(); let changed = 0; const out = [];
+    for (const r of (Array.isArray(arr) ? arr : []).slice(0, 60)) {
+        const t = hm(r && r.t); if (!t) continue;
+        const row = { id: /^[A-Za-z0-9_-]{1,24}$/.test(String(r.id || '')) ? String(r.id) : crypto.randomUUID().slice(0, 8), t, e: hm(r.e),
+            kind: RS_KINDS.includes(r.kind) ? r.kind : 'etc', label: opsTxt(r.label, 40), team_id: /^[A-Za-z0-9_-]{1,64}$/.test(String(r.team_id || '')) ? String(r.team_id) : '', note: opsTxt(r.note, 80) };
+        const o = old.get(row.id);
+        const same = o && o.t === row.t && (o.e || '') === row.e && o.kind === row.kind && (o.label || '') === row.label && (o.team_id || '') === row.team_id && (o.note || '') === row.note;
+        if (same) { if (o.ch) row.ch = o.ch; } else if (mark) { row.ch = now; changed++; }
+        out.push(row);
+    }
+    out.sort((a, b) => a.t.localeCompare(b.t));
+    return { rows: out, changed };
+}
+async function opsAction(env, action, body, actors, meta) {
+    const me = actors.find(x => x.member || x.sup);
+    if (!me) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: '승인된 멤버만 이용할 수 있습니다.' }];
+    const mgr = actors.find(x => x.mgr);
+    const mp = (actors.find(x => x.member && x.p) || me).p;
+    const pid = mp ? String(mp.id) : null;
+    const J = async (r) => (r.ok ? ((await r.json().catch(() => [])) || []) : []);
+    const noRole = [403, { ok: false, error: 'forbidden', message: NEED_ROLE }];
+    const fail = (msg) => [500, { ok: false, error: 'save_failed', message: msg || '저장하지 못했습니다. 잠시 후 다시 시도해주세요.' }];
+    const post = (path, rows, prefer) => sbFetch(env, path, { method: 'POST', headers: { Prefer: prefer || 'return=representation' }, body: JSON.stringify(rows) });
+    const patch = (path, row) => sbFetch(env, path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+    const del = (path) => sbFetch(env, path, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    const missing = [200, { ok: true, missing: true }];
+    const pidOk = (v) => /^[A-Za-z0-9_-]{1,64}$/.test(String(v || ''));
+
+    // ═══ ① 행사 신청 ═══
+    if (action === 'mev_list') {
+        const er = await sbFetch(env, 'member_events?select=*&order=created_at.desc&limit=30');
+        if (!er.ok) return missing;
+        const events = await J(er);
+        if (!events.length) return [200, { ok: true, events: [], counts: {}, mine: {}, mgr: !!mgr }];
+        const inIds = `event_id=in.(${events.map(e => e.id).join(',')})`;
+        const all = await J(await sbFetch(env, `member_event_apps?select=${mgr ? '*' : 'event_id,profile_id'}&${inIds}&limit=5000`));
+        const counts = {}; all.forEach(a => { counts[a.event_id] = (counts[a.event_id] || 0) + 1; });
+        const mineRows = !pid ? [] : (mgr ? all.filter(a => String(a.profile_id) === pid) : await J(await sbFetch(env, `member_event_apps?select=*&profile_id=eq.${enc(pid)}&${inIds}`)));
+        const mine = {}; mineRows.forEach(a => { mine[a.event_id] = a; });
+        return [200, { ok: true, events, counts, mine, apps: mgr ? all : undefined, mgr: !!mgr }];
+    }
+    if (action === 'mev_save') {
+        if (!mgr) return noRole;
+        const title = opsTxt(body.title, 60); if (!title) return [400, { ok: false, error: 'bad_request', message: '행사 이름을 적어주세요.' }];
+        const num = (v, max) => { const x = Math.floor(Number(v)); return Number.isFinite(x) && x > 0 && x <= max ? x : null; };
+        const row = { title, event_date: opsDate(body.event_date), time_text: opsTxt(body.time_text, 30), place: opsTxt(body.place, 60), fee: num(body.fee, 10000000) || 0,
+            deadline: opsDate(body.deadline), capacity: num(body.capacity, 500), descr: String(body.descr == null ? '' : body.descr).trim().slice(0, 1000),
+            form_fields: mevCleanFields(body.form_fields), status: body.status === 'closed' ? 'closed' : 'open' };
+        const w = body.id ? (isUuid(body.id) ? await patch(`member_events?id=eq.${body.id}`, row) : null) : await post('member_events', [row]);
+        if (!w) return [400, { ok: false, error: 'bad_request' }];
+        if (!w.ok) { const t = await w.text().catch(() => ''); return w.status === 404 || /member_events|PGRST205/.test(t) ? [409, { ok: false, error: 'no_table', message: '행사 표가 없습니다 — Supabase SQL Editor 에서 20261230_member_ops.sql 을 실행해주세요.' }] : fail(); }
+        return [200, { ok: true, event: (await J(w))[0] || null }];
+    }
+    if (action === 'mev_delete') {
+        if (!mgr) return noRole; if (!isUuid(body.id)) return [400, { ok: false, error: 'bad_request' }];
+        const w = await del(`member_events?id=eq.${body.id}`); return w.ok ? [200, { ok: true }] : fail('삭제하지 못했습니다.');
+    }
+    if (action === 'mev_apply' || action === 'mev_cancel' || action === 'mev_paid') {
+        if (!isUuid(body.id)) return [400, { ok: false, error: 'bad_request' }];
+        const ev = (await J(await sbFetch(env, `member_events?select=*&id=eq.${body.id}&limit=1`)))[0];
+        if (!ev) return [404, { ok: false, error: 'not_found', message: '행사를 찾지 못했습니다.' }];
+        if (action === 'mev_paid') {
+            if (!mgr) return noRole; if (!pidOk(body.profile_id)) return [400, { ok: false, error: 'bad_request' }];
+            const w = await patch(`member_event_apps?event_id=eq.${ev.id}&profile_id=eq.${enc(body.profile_id)}`, { paid_at: body.paid === false ? null : new Date().toISOString() });
+            return w.ok ? [200, { ok: true }] : fail();
+        }
+        if (!pid) return [403, { ok: false, error: 'forbidden', message: '멤버 프로필이 필요합니다.' }];
+        const closed = ev.status !== 'open' || (ev.deadline && kstToday() > String(ev.deadline));
+        if (closed) return [409, { ok: false, error: 'closed', message: '신청이 마감됐습니다. 변경은 운영진에게 말씀해주세요.' }];
+        if (action === 'mev_cancel') { const w = await del(`member_event_apps?event_id=eq.${ev.id}&profile_id=eq.${enc(pid)}`); return w.ok ? [200, { ok: true }] : fail('취소하지 못했습니다.'); }
+        const ans = mevCleanAnswers(ev.form_fields, body.form_data);
+        if (ans.error) return [400, { ok: false, error: 'bad_request', message: ans.error }];
+        if (ev.capacity) {
+            const cur = await J(await sbFetch(env, `member_event_apps?select=profile_id&event_id=eq.${ev.id}&limit=1000`));
+            if (!cur.some(a => String(a.profile_id) === pid) && cur.length >= ev.capacity) return [409, { ok: false, error: 'full', message: '정원이 찼습니다.' }];
+        }
+        const w = await post('member_event_apps?on_conflict=event_id,profile_id', [{ event_id: ev.id, profile_id: pid, form_data: ans.data }], 'resolution=merge-duplicates,return=minimal');
+        return w.ok ? [200, { ok: true }] : fail();
+    }
+
+    // ═══ ② 팀 배정 도우미 ═══
+    if (action.startsWith('tdr_')) {
+        if (action === 'tdr_save') {
+            if (!mgr) return noRole;
+            const title = opsTxt(body.title, 40); if (!title) return [400, { ok: false, error: 'bad_request', message: '이름을 적어주세요.' }];
+            const roster = (Array.isArray(body.roster) ? body.roster : []).filter(m => m && pidOk(m.profile_id) && ACT_SESSIONS.includes(m.session)).slice(0, 200);
+            const seen = new Set(); const uniq = roster.filter(m => !seen.has(String(m.profile_id)) && seen.add(String(m.profile_id)));
+            const leads = uniq.filter(m => m.session === '보컬');
+            if (!leads.length || uniq.length === leads.length) return [400, { ok: false, error: 'bad_request', message: '보컬과 세션 멤버가 각각 한 명 이상 있어야 합니다.' }];
+            const w = await post('team_drafts', [{ title, deadline: opsDate(body.deadline), hide_vocal: body.hide_vocal !== false, status: 'leads' }]);
+            if (!w.ok) { const t = await w.text().catch(() => ''); return w.status === 404 || /team_drafts|PGRST205/.test(t) ? [409, { ok: false, error: 'no_table', message: '팀 배정 표가 없습니다 — Supabase SQL Editor 에서 20261230_member_ops.sql 을 실행해주세요.' }] : fail(); }
+            const draft = (await J(w))[0]; if (!draft) return fail();
+            // 보컬 번호는 무작위(이름을 가릴 때 가입 순서로 짐작하지 못하게)
+            const order = leads.map((m, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+            const rows = uniq.map(m => { const li = leads.indexOf(m); return { draft_id: draft.id, profile_id: String(m.profile_id), session: m.session, is_lead: li >= 0, no: li >= 0 ? order[li] + 1 : null, genre: '', artists: '', picks: [], team_no: null }; });
+            const mw = await post('team_draft_members', rows, 'return=minimal');
+            if (!mw.ok) { await del(`team_drafts?id=eq.${draft.id}`); return fail(); }
+            return [200, { ok: true, draft }];
+        }
+        const dq = isUuid(body.draft_id) ? `id=eq.${body.draft_id}&` : '';
+        const dr = await sbFetch(env, `team_drafts?select=*&${dq}order=created_at.desc&limit=1`);
+        if (!dr.ok) return action === 'tdr_state' ? missing : [409, { ok: false, error: 'no_table', message: OPS_NOT_READY }];
+        const draft = (await J(dr))[0] || null;
+        if (action === 'tdr_state' && !draft) return [200, { ok: true, draft: null, mgr: !!mgr }];
+        if (!draft) return [404, { ok: false, error: 'not_found', message: '진행 중인 팀 배정이 없습니다.' }];
+        const members = await J(await sbFetch(env, `team_draft_members?select=*&draft_id=eq.${draft.id}&limit=500`));
+        const mineRow = pid ? members.find(m => String(m.profile_id) === pid) || null : null;
+        if (action === 'tdr_state') {
+            const showWho = !!mgr || !draft.hide_vocal || draft.status === 'done';
+            const leads = members.filter(m => m.is_lead).sort((a, b) => a.no - b.no).map(m => ({ no: m.no, genre: m.genre || '', artists: m.artists || '', profile_id: showWho || String(m.profile_id) === pid ? m.profile_id : undefined }));
+            const teams = draft.status === 'done' ? members.filter(m => m.is_lead || m.team_no).map(m => ({ profile_id: m.profile_id, session: m.session, team_no: m.is_lead ? m.no : m.team_no, is_lead: m.is_lead })) : undefined;
+            const mine = mineRow ? { session: mineRow.session, is_lead: mineRow.is_lead, no: mineRow.no, genre: mineRow.genre, artists: mineRow.artists, picks: mineRow.picks || [], team_no: draft.status === 'done' || mgr ? mineRow.team_no : undefined } : null;
+            return [200, { ok: true, draft, leads, mine, teams, members: mgr ? members : undefined, mgr: !!mgr }];
+        }
+        if (action === 'tdr_lead') {
+            if (!mineRow || !mineRow.is_lead) return [403, { ok: false, error: 'forbidden', message: '이번 배정의 보컬만 작성할 수 있어요.' }];
+            if (draft.status !== 'leads') return [409, { ok: false, error: 'closed', message: '보컬 카드 작성이 끝났습니다. 변경은 운영진에게 말씀해주세요.' }];
+            const genre = opsTxt(body.genre, 30), artists = opsTxt(body.artists, 80);
+            if (!genre || !artists) return [400, { ok: false, error: 'bad_request', message: '장르와 아티스트를 적어주세요.' }];
+            const w = await patch(`team_draft_members?draft_id=eq.${draft.id}&profile_id=eq.${enc(pid)}`, { genre, artists });
+            return w.ok ? [200, { ok: true }] : fail();
+        }
+        if (action === 'tdr_pick') {
+            if (!mineRow || mineRow.is_lead) return [403, { ok: false, error: 'forbidden', message: '이번 배정의 세션 멤버만 고를 수 있어요.' }];
+            if (draft.status !== 'picks' || (draft.deadline && kstToday() > String(draft.deadline))) return [409, { ok: false, error: 'closed', message: '지망 선택 기간이 아닙니다.' }];
+            const nos = new Set(members.filter(m => m.is_lead).map(m => m.no));
+            const picks = [...new Set((Array.isArray(body.picks) ? body.picks : []).map(n => Math.floor(Number(n))).filter(n => nos.has(n)))].slice(0, 3);
+            if (!picks.length) return [400, { ok: false, error: 'bad_request', message: '1지망은 꼭 골라주세요.' }];
+            const w = await patch(`team_draft_members?draft_id=eq.${draft.id}&profile_id=eq.${enc(pid)}`, { picks });
+            return w.ok ? [200, { ok: true, picks }] : fail();
+        }
+        if (!mgr) return noRole;
+        if (action === 'tdr_status') {
+            if (!['leads', 'picks', 'assign'].includes(body.status)) return [400, { ok: false, error: 'bad_request' }];
+            const row = { status: body.status }; if ('deadline' in body) row.deadline = opsDate(body.deadline);
+            const w = await patch(`team_drafts?id=eq.${draft.id}`, row); return w.ok ? [200, { ok: true, status: body.status }] : fail();
+        }
+        if (action === 'tdr_assign') {
+            const nos = new Set(members.filter(m => m.is_lead).map(m => m.no));
+            const by = new Map(members.filter(m => !m.is_lead).map(m => [String(m.profile_id), m]));
+            const items = (Array.isArray(body.items) ? body.items : []).slice(0, 300); let n = 0;
+            // team_no 별로 묶어 한 번씩만 PATCH(요청당 외부 호출 한도)
+            const groups = new Map();
+            for (const it of items) {
+                const id = String((it && it.profile_id) || ''); if (!by.has(id)) return [400, { ok: false, error: 'bad_request' }];
+                const tn = it.team_no == null || it.team_no === '' ? null : Math.floor(Number(it.team_no)); if (tn !== null && !nos.has(tn)) return [400, { ok: false, error: 'bad_request' }];
+                const k = String(tn); if (!groups.has(k)) groups.set(k, { tn, ids: [] }); groups.get(k).ids.push(id); n++;
+            }
+            for (const g of groups.values()) {
+                const w = await patch(`team_draft_members?draft_id=eq.${draft.id}&profile_id=in.(${g.ids.map(x => `"${x}"`).join(',')})`, { team_no: g.tn });
+                if (!w.ok) return fail();
+            }
+            return [200, { ok: true, assigned: n }];
+        }
+        if (action === 'tdr_finish') {
+            if (draft.status === 'done') return [200, { ok: true, already: true }];
+            let made = 0;
+            if (body.create_teams !== false) {
+                const leads = members.filter(m => m.is_lead).sort((a, b) => a.no - b.no);
+                const ids = leads.map(m => m.profile_id).filter(isUuid);
+                const profs = ids.length ? await J(await sbFetch(env, `profiles?select=id,name&id=in.(${ids.join(',')})`)) : [];
+                const nameOf = new Map(profs.map(p => [String(p.id), String(p.name || '').replace(/\(.*?\)/g, '').trim()]));
+                const order = { '보컬': 0, '기타': 1, '베이스': 2, '키보드': 3, '드럼': 4 };
+                const rows = leads.map(l => ({ name: `팀 ${nameOf.get(String(l.profile_id)) || l.no + '호'}`, start_date: kstToday(), end_date: opsDate(body.end_date),
+                    members: [{ session: '보컬', memberId: l.profile_id, leader: true }, ...members.filter(m => !m.is_lead && m.team_no === l.no).sort((a, b) => order[a.session] - order[b.session]).map(m => ({ session: m.session, memberId: m.profile_id }))] }));
+                const tw = await post('teams', rows, 'return=minimal');
+                if (!tw.ok) { console.error('tdr_finish 팀 등록 실패:', tw.status, (await tw.text().catch(() => '')).slice(0, 200)); return fail('팀 목록에 등록하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
+                made = rows.length;
+            }
+            const w = await patch(`team_drafts?id=eq.${draft.id}`, { status: 'done' });
+            return w.ok ? [200, { ok: true, teams_created: made }] : fail();
+        }
+        if (action === 'tdr_delete') { const w = await del(`team_drafts?id=eq.${draft.id}`); return w.ok ? [200, { ok: true }] : fail('삭제하지 못했습니다.'); }
+        return [400, { ok: false, error: 'unknown_action' }];
+    }
+
+    // ═══ ③ 당일 시간표 ═══
+    if (action === 'rs_list') {
+        const since = new Date(Date.now() + 9 * 3600e3 - 86400e3).toISOString().slice(0, 10);
+        const r = await sbFetch(env, `run_sheets?select=*&${mgr ? '' : `status=eq.published&event_date=gte.${since}&`}order=event_date.desc&limit=20`);
+        if (!r.ok) return missing;
+        const sheets = await J(r);
+        if (!sheets.length) return [200, { ok: true, sheets: [], lates: [], mgr: !!mgr }];
+        const lq = `sheet_id=in.(${sheets.map(x => x.id).join(',')})`;
+        const lates = mgr ? await J(await sbFetch(env, `run_sheet_lates?select=*&${lq}&limit=500`)) : (pid ? await J(await sbFetch(env, `run_sheet_lates?select=*&${lq}&profile_id=eq.${enc(pid)}`)) : []);
+        return [200, { ok: true, sheets, lates, mgr: !!mgr }];
+    }
+    if (action === 'rs_save') {
+        if (!mgr) return noRole;
+        const title = opsTxt(body.title, 60), date = opsDate(body.event_date);
+        if (!title || !date) return [400, { ok: false, error: 'bad_request', message: '이름과 날짜를 적어주세요.' }];
+        const status = body.status === 'published' ? 'published' : 'draft';
+        let old = null;
+        if (body.id) { if (!isUuid(body.id)) return [400, { ok: false, error: 'bad_request' }]; old = (await J(await sbFetch(env, `run_sheets?select=*&id=eq.${body.id}&limit=1`)))[0] || null; if (!old) return [404, { ok: false, error: 'not_found' }]; }
+        const { rows, changed } = rsCleanRows(body.rows, old ? old.rows : [], !!old && old.status === 'published');
+        const row = { title, event_date: date, place: opsTxt(body.place, 60), note: String(body.note == null ? '' : body.note).trim().slice(0, 500), rows, status, updated_at: new Date().toISOString() };
+        const w = old ? await patch(`run_sheets?id=eq.${old.id}`, row) : await post('run_sheets', [row]);
+        if (!w.ok) { const t = await w.text().catch(() => ''); return w.status === 404 || /run_sheets|PGRST205/.test(t) ? [409, { ok: false, error: 'no_table', message: '시간표 표가 없습니다 — Supabase SQL Editor 에서 20261230_member_ops.sql 을 실행해주세요.' }] : fail(); }
+        return [200, { ok: true, sheet: (await J(w))[0] || null, changed, first_publish: status === 'published' && (!old || old.status !== 'published') }];
+    }
+    if (action === 'rs_delete') {
+        if (!mgr) return noRole; if (!isUuid(body.id)) return [400, { ok: false, error: 'bad_request' }];
+        const w = await del(`run_sheets?id=eq.${body.id}`); return w.ok ? [200, { ok: true }] : fail('삭제하지 못했습니다.');
+    }
+    if (action === 'rs_late' || action === 'rs_late_clear') {
+        if (!pid || !isUuid(body.id)) return [400, { ok: false, error: 'bad_request' }];
+        if (action === 'rs_late_clear') { const w = await del(`run_sheet_lates?sheet_id=eq.${body.id}&profile_id=eq.${enc(pid)}`); return w.ok ? [200, { ok: true }] : fail(); }
+        const sh = (await J(await sbFetch(env, `run_sheets?select=id,title,status&id=eq.${body.id}&limit=1`)))[0];
+        if (!sh || sh.status !== 'published') return [404, { ok: false, error: 'not_found', message: '시간표를 찾지 못했습니다.' }];
+        const eta = opsTxt(body.eta, 20), note = opsTxt(body.note, 80);
+        if (!eta) return [400, { ok: false, error: 'bad_request', message: '예상 도착 시간을 적어주세요.' }];
+        const w = await post('run_sheet_lates?on_conflict=sheet_id,profile_id', [{ sheet_id: sh.id, profile_id: pid, eta, note, created_at: new Date().toISOString() }], 'resolution=merge-duplicates,return=minimal');
+        if (!w.ok) return fail();
+        const origin = String((meta && meta.origin) || '');
+        if (origin) await fetch(`${origin}/notify-admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '⏰ 지각 알림', body: `${String((mp && mp.name) || '멤버').slice(0, 20)} · ${eta} 도착 예정${note ? ' · ' + note : ''} (${String(sh.title).slice(0, 30)})`, roles: ['운영 총괄'] }) }).catch(() => {});
+        return [200, { ok: true }];
     }
     return [400, { ok: false, error: 'unknown_action' }];
 }
@@ -1033,6 +1286,7 @@ export async function handle(env, body, meta = {}) {
         return [200, { ok: true, refund }];
     }
     if (action.startsWith('act_')) return activityAction(env, action, body, actors);
+    if (/^(mev|tdr|rs)_/.test(action)) return opsAction(env, action, body, actors, meta);
     if (action === 'space_info' || action === 'space_info_save') {
         const okRead = actors.some(x => x.member || x.sup);
         if (!okRead) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: '승인된 멤버만 볼 수 있습니다.' }];
@@ -1086,6 +1340,9 @@ export async function handle(env, body, meta = {}) {
         let title, text;
         if (kind === 'notice') { title = '📢 새 공지'; text = String(body.title || '').trim().slice(0, 80) || '새 공지가 올라왔어요.'; }
         else if (kind === 'schedule') { const d = md(body.date); if (!d) return [400, { ok: false, error: 'bad_request' }]; title = '🎸 새 합주 일정'; text = `${d} 일정이 올라왔어요. 참여 신청해주세요.`; }
+        else if (kind === 'event') { const t = String(body.title || '').trim().slice(0, 40); if (!t) return [400, { ok: false, error: 'bad_request' }]; title = '🎉 새 행사 신청'; text = `「${t}」 신청을 받고 있어요.`; }
+        else if (kind === 'draft') { const t = String(body.title || '').trim().slice(0, 40); if (!t) return [400, { ok: false, error: 'bad_request' }]; title = '🎸 팀 지망 선택'; text = `「${t}」 지망을 골라주세요.`; }
+        else if (kind === 'sheet') { const t = String(body.title || '').trim().slice(0, 40); if (!t) return [400, { ok: false, error: 'bad_request' }]; title = body.changed ? '🗓 시간표가 바뀌었어요' : '🗓 당일 시간표'; text = `「${t}」 시간표를 확인해주세요.`; }
         else return [400, { ok: false, error: 'bad_kind' }];
         const offset = Math.max(0, parseInt(body.offset, 10) || 0);
         const lr = await sbFetch(env, `profiles?select=id,push_subscription&status=eq.approved&push_subscription=not.is.null&or=(member_type.is.null,member_type.neq.band)&order=id.asc&limit=${MEMBER_PUSH_PAGE}&offset=${offset}`);

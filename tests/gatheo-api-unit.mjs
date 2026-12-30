@@ -664,5 +664,92 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     [st, b] = await handle(env, { action: 'act_state', ...mem }); ok('활동 조사: 표 없음 → missing', st === 200 && b.missing === true);
     canned = {};
 }
+// ── 4l. 운영 도구 3종: 행사 신청 · 팀 배정 · 당일 시간표 ──
+{
+    const { mevCleanFields, mevCleanAnswers, rsCleanRows } = await import('../functions/gatheo-api.js');
+    let st, b;
+    const mem = { session: await sess('k-member') }, mg = { session: await sess('k-mgr') };
+    const EV = '11111111-1111-4111-8111-111111111111', DR = '22222222-2222-4222-8222-222222222222', RS = '33333333-3333-4333-8333-333333333333';
+    const f = mevCleanFields([{ label: ' 차량 ', type: 'select', options: ['가능', '가능', '불가'], required: true }, { label: '차량', type: 'text' }, { label: '', type: 'text' }, { label: '빈선택', type: 'select', options: [] }, { label: '메모', type: 'hack' }, { label: '뒤풀이', type: 'check' }]);
+    ok('행사 질문 정리(중복·빈 이름·선택지 없음 제거)', f.length === 3 && f[0].options.length === 2 && f[1].type === 'text' && f[2].type === 'check');
+    ok('행사 답: 필수 누락 거부', !!mevCleanAnswers(f, { '메모': 'x' }).error);
+    const a = mevCleanAnswers(f, { '차량': '가능', '메모': ' 안녕 ', '뒤풀이': true, '몰래': 'x' });
+    ok('행사 답: 질문에 있는 것만', !a.error && a.data['차량'] === '가능' && a.data['메모'] === '안녕' && a.data['뒤풀이'] === true && !('몰래' in a.data));
+    ok('행사 답: 선택지 밖 값은 빈 값', mevCleanAnswers([{ label: 'q', type: 'select', options: ['a'] }], { q: 'zz' }).data.q === '');
+    const ev = { id: EV, title: 'MT', status: 'open', deadline: future(3), capacity: 2, fee: 30000, form_fields: f };
+    canned = { 'member_events?select': [ev], 'member_event_apps?select': [{ event_id: EV, profile_id: 'x1' }] };
+    log = []; [st] = await handle(env, { action: 'mev_list' }); ok('행사: 익명 401', st === 401 && !log.length);
+    [st] = await handle(env, { action: 'mev_list', sb_token: 'jwt-band' }); ok('행사: 합주팀 403', st === 403);
+    log = []; [st, b] = await handle(env, { action: 'mev_list', ...mem });
+    ok('행사 목록: 멤버는 남의 답을 받지 않는다', st === 200 && b.events.length === 1 && b.counts[EV] === 1 && b.apps === undefined && log.some(l => l.path.includes('member_event_apps?select=event_id,profile_id')));
+    [st, b] = await handle(env, { action: 'mev_list', ...mg }); ok('행사 목록: 세션장은 신청 명단까지', st === 200 && Array.isArray(b.apps) && b.mgr);
+    log = []; [st] = await handle(env, { action: 'mev_save', title: 'x', ...mem }); ok('행사 만들기: 멤버 403', st === 403 && !log.some(l => l.method === 'POST'));
+    log = []; [st, b] = await handle(env, { action: 'mev_save', title: ' 겨울 MT ', fee: '30,000', capacity: 'abc', event_date: 'bad', form_fields: [{ label: 'q' }], status: 'hack', ...mg });
+    ok('행사 만들기: 값 정리', st === 200 && last().method === 'POST' && last().body[0].title === '겨울 MT' && last().body[0].fee === 0 && last().body[0].capacity === null && last().body[0].event_date === null && last().body[0].status === 'open');
+    log = []; [st, b] = await handle(env, { action: 'mev_apply', id: EV, form_data: { '메모': 'x' }, ...mem }); ok('행사 신청: 필수 누락 400', st === 400 && !log.some(l => l.method === 'POST'));
+    log = []; [st, b] = await handle(env, { action: 'mev_apply', id: EV, form_data: { '차량': '불가' }, ...mem });
+    ok('행사 신청: 내 프로필로 저장', st === 200 && last().method === 'POST' && last().body[0].profile_id === P.member.id && last().body[0].event_id === EV && /merge-duplicates/.test(last().prefer));
+    canned['member_event_apps?select'] = [{ profile_id: 'x1' }, { profile_id: 'x2' }];
+    log = []; [st, b] = await handle(env, { action: 'mev_apply', id: EV, form_data: { '차량': '불가' }, ...mem }); ok('행사 신청: 정원 참 409', st === 409 && b.error === 'full');
+    canned['member_events?select'] = [{ ...ev, deadline: future(-1) }];
+    [st, b] = await handle(env, { action: 'mev_apply', id: EV, form_data: { '차량': '불가' }, ...mem }); ok('행사 신청: 마감 뒤 409', st === 409 && b.error === 'closed');
+    [st, b] = await handle(env, { action: 'mev_cancel', id: EV, ...mem }); ok('행사 취소: 마감 뒤 409', st === 409);
+    log = []; [st] = await handle(env, { action: 'mev_paid', id: EV, profile_id: P.member.id, ...mem }); ok('입금 확인: 멤버 403', st === 403 && !log.some(l => l.method === 'PATCH'));
+    log = []; [st] = await handle(env, { action: 'mev_paid', id: EV, profile_id: P.member.id, ...mg }); ok('입금 확인: 세션장', st === 200 && last().method === 'PATCH' && !!last().body.paid_at);
+
+    // 팀 배정
+    const U = (n) => `0000000${n}-0000-4000-8000-000000000000`;
+    const draft = { id: DR, title: '1차', status: 'picks', hide_vocal: true, deadline: future(2) };
+    const members = [{ draft_id: DR, profile_id: U(1), session: '보컬', is_lead: true, no: 1, genre: '록', artists: 'A', picks: [], team_no: null }, { draft_id: DR, profile_id: U(2), session: '보컬', is_lead: true, no: 2, genre: '팝', artists: 'B', picks: [], team_no: null },
+        { draft_id: DR, profile_id: P.member.id, session: '기타', is_lead: false, no: null, picks: [2], team_no: 2 }, { draft_id: DR, profile_id: U(4), session: '드럼', is_lead: false, no: null, picks: [1], team_no: 1 }];
+    canned = { 'team_drafts?select': [draft], 'team_draft_members?select': members };
+    [st, b] = await handle(env, { action: 'tdr_state', ...mem });
+    ok('팀 배정: 멤버에게 보컬 이름·남의 지망·배정 결과를 주지 않는다', st === 200 && b.leads.length === 2 && b.leads.every(l => l.profile_id === undefined) && b.members === undefined && b.teams === undefined && b.mine.picks[0] === 2 && b.mine.team_no === undefined);
+    [st, b] = await handle(env, { action: 'tdr_state', ...mg }); ok('팀 배정: 세션장은 전체', st === 200 && b.members.length === 4 && b.leads[0].profile_id === U(1));
+    canned['team_drafts?select'] = [{ ...draft, status: 'done' }];
+    [st, b] = await handle(env, { action: 'tdr_state', ...mem }); ok('팀 배정: 끝나면 이름·팀 공개', b.leads[0].profile_id === U(1) && b.teams.length === 4 && b.mine.team_no === 2);
+    canned['team_drafts?select'] = [draft];
+    log = []; [st, b] = await handle(env, { action: 'tdr_pick', picks: [2, 9, 2, 1, 1], ...mem }); ok('지망: 있는 카드만·중복 제거·3개까지', st === 200 && last().method === 'PATCH' && JSON.stringify(last().body.picks) === '[2,1]' && last().path.includes(`profile_id=eq.${P.member.id}`));
+    log = []; [st] = await handle(env, { action: 'tdr_pick', picks: [], ...mem }); ok('지망: 빈 값 400', st === 400);
+    log = []; [st] = await handle(env, { action: 'tdr_lead', genre: 'x', artists: 'y', ...mem }); ok('보컬 카드: 세션 멤버 403', st === 403 && !log.some(l => l.method === 'PATCH'));
+    canned['team_drafts?select'] = [{ ...draft, deadline: future(-1) }];
+    [st] = await handle(env, { action: 'tdr_pick', picks: [1], ...mem }); ok('지망: 마감 뒤 409', st === 409);
+    canned['team_drafts?select'] = [{ ...draft, status: 'assign' }];
+    log = []; [st] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: P.member.id, team_no: 1 }], ...mem }); ok('배정: 멤버 403', st === 403 && !log.some(l => l.method === 'PATCH'));
+    log = []; [st] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: P.member.id, team_no: 7 }], ...mg }); ok('배정: 없는 팀 400', st === 400 && !log.some(l => l.method === 'PATCH'));
+    log = []; [st] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: U(1), team_no: 2 }], ...mg }); ok('배정: 보컬은 못 옮김', st === 400);
+    log = []; [st, b] = await handle(env, { action: 'tdr_assign', items: [{ profile_id: P.member.id, team_no: 1 }, { profile_id: U(4), team_no: 1 }], ...mg });
+    ok('배정: 같은 팀은 한 번에', st === 200 && b.assigned === 2 && log.filter(l => l.method === 'PATCH').length === 1 && last().body.team_no === 1);
+    canned['profiles?select=id,name'] = [{ id: U(1), name: '가수(일반)' }, { id: U(2), name: '나수' }];
+    log = []; [st, b] = await handle(env, { action: 'tdr_finish', ...mg });
+    const tp = log.find(l => l.method === 'POST' && l.path.startsWith('teams'));
+    ok('확정: 보컬마다 팀 등록(보컬 = 팀장) → done', st === 200 && b.teams_created === 2 && tp && tp.body[0].name === '팀 가수' && tp.body[0].members[0].leader === true && tp.body[0].members[1].memberId === U(4) && tp.body[1].members[1].memberId === P.member.id && last().body.status === 'done');
+    log = []; [st, b] = await handle(env, { action: 'tdr_save', title: '2차', roster: [{ profile_id: U(1), session: '보컬' }, { profile_id: U(1), session: '기타' }, { profile_id: U(3), session: '해킹' }], ...mg }); ok('새 배정: 세션 멤버 없으면 400', st === 400);
+    canned['team_drafts'] = [{ id: DR, title: '2차' }];
+    log = []; [st, b] = await handle(env, { action: 'tdr_save', title: '2차', roster: [{ profile_id: U(1), session: '보컬' }, { profile_id: U(2), session: '보컬' }, { profile_id: U(3), session: '기타' }], ...mg });
+    const mr = (log.find(l => l.path.startsWith('team_draft_members')) || {}).body || [];
+    ok('새 배정: 보컬에 번호(1..N), 세션은 번호 없음', st === 200 && mr.length === 3 && mr.filter(m => m.is_lead).map(m => m.no).sort().join() === '1,2' && mr.find(m => !m.is_lead).no === null);
+
+    // 당일 시간표
+    const old = [{ id: 'a', t: '13:00', e: '', kind: 'gather', label: '집합', team_id: '', note: '' }, { id: 'b', t: '14:00', e: '14:30', kind: 'rehearsal', label: '', team_id: 't1', note: '' }];
+    let c = rsCleanRows([{ id: 'b', t: '14:00', e: '14:30', kind: 'rehearsal', team_id: 't1' }, { id: 'a', t: '12:30', kind: 'gather', label: '집합' }, { t: '25:00' }, { t: '15:00', kind: 'x', label: '새 줄' }], old, true);
+    ok('시간표: 시각순 정렬·잘못된 시각 제거·바뀐 줄만 표시', c.rows.length === 3 && c.rows[0].id === 'a' && !!c.rows[0].ch && !c.rows[1].ch && !!c.rows[2].ch && c.rows[2].kind === 'etc' && c.changed === 2);
+    ok('시간표: 공개 전에는 변경 표시 없음', rsCleanRows([{ t: '10:00' }], [], false).rows.every(r => !r.ch));
+    const sheet = { id: RS, title: '공연', event_date: future(3), status: 'published', rows: old };
+    canned = { 'run_sheets?select': [sheet] };
+    log = []; [st, b] = await handle(env, { action: 'rs_list', ...mem }); ok('시간표 목록: 멤버는 공개된 것만', st === 200 && log[0].path.includes('status=eq.published'));
+    log = []; [st] = await handle(env, { action: 'rs_save', title: 'x', event_date: future(1), ...mem }); ok('시간표 저장: 멤버 403', st === 403 && !log.some(l => l.method !== 'GET'));
+    log = []; [st, b] = await handle(env, { action: 'rs_save', id: RS, title: '공연', event_date: future(3), status: 'published', rows: [{ id: 'a', t: '13:30', kind: 'gather', label: '집합' }, old[1]], ...mg });
+    ok('시간표 수정: 바뀐 줄 수', st === 200 && b.changed === 1 && b.first_publish === false && last().method === 'PATCH');
+    const realF = globalThis.fetch; const sent = [];
+    globalThis.fetch = async (url, opts = {}) => { if (String(url).startsWith('https://x.test/')) { sent.push({ url: String(url), body: JSON.parse(opts.body) }); return json({ ok: true }); } return realF(url, opts); };
+    log = []; [st, b] = await handle(env, { action: 'rs_late', id: RS, eta: ' 14:20 ', note: '지하철', ...mem }, { origin: 'https://x.test' });
+    globalThis.fetch = realF;
+    ok('지각 알림: 내 줄 저장 + 운영 총괄 푸시', st === 200 && sent.length === 1 && sent[0].url.endsWith('/notify-admins') && sent[0].body.roles[0] === '운영 총괄' && /14:20/.test(sent[0].body.body) && log.some(l => l.method === 'POST' && l.path.startsWith('run_sheet_lates') && l.body[0].profile_id === P.member.id && l.body[0].eta === '14:20'));
+    [st] = await handle(env, { action: 'rs_late', id: RS, eta: '', ...mem }); ok('지각 알림: 시간 없으면 400', st === 400);
+    canned = { 'member_events?select': () => json({}, 404), 'team_drafts?select': () => json({}, 404), 'run_sheets?select': () => json({}, 404) };
+    ok('표 없음 → missing 3종', (await handle(env, { action: 'mev_list', ...mem }))[1].missing && (await handle(env, { action: 'tdr_state', ...mem }))[1].missing && (await handle(env, { action: 'rs_list', ...mem }))[1].missing);
+    canned = {};
+}
 console.log(`${pass + fail}개 중 ${pass} 통과`);
 process.exit(fail ? 1 : 0);

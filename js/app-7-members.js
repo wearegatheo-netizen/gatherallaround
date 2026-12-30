@@ -2421,3 +2421,454 @@
             gtSheetClose();
             approveMember(id, { category: v === 'rest' ? 'free' : v, session: ses, sub: v === 'rest' ? 'rest' : 'free' });
         }
+
+        // ══════════ 게더링 운영 도구 3종(2026-12-30) — 행사 신청 · 팀 배정 도우미 · 당일 시간표 ══════════
+        //   서버 /gatheo-api 의 mev_* · tdr_* · rs_* (표: 20261230_member_ops.sql). 읽기는 멤버, 만들기·배정은 세션장 이상.
+        const OPS_KINDS = { gather: '집합', rehearsal: '리허설', show: '공연', booth: '부스', etc: '기타' };
+        const OPS_DRAFT_STEPS = { leads: '보컬 카드 작성', picks: '지망 선택', assign: '배정 중', done: '배정 완료' };
+        const opsToday = () => new Date().toLocaleDateString('en-CA');
+        const opsName = (id) => { const m = (state.cachedMembers || []).find(x => String(x.id) === String(id)); return m ? m.name : '(탈퇴한 멤버)'; };
+        const opsWon = (n) => (Number(n) > 0 ? Number(n).toLocaleString('ko-KR') + '원' : '무료');
+        const opsDday = (d) => { if (!d) return null; return Math.round((new Date(d + 'T00:00:00') - new Date(opsToday() + 'T00:00:00')) / 86400000); };
+        function opsMsg(out, fallback) { return (out && out.message) || (out && out.down ? '아직 준비 중인 기능입니다. 운영진에게 문의해주세요.' : fallback || '처리하지 못했습니다. 잠시 후 다시 시도해주세요.'); }
+        async function gtOpsLoad() {
+            const who = state.user && state.user.kakaoId; if (!who) return null;
+            const get = async (a) => { try { const o = await _gwAction(a); return o && o.ok && !o.missing ? o : null; } catch (e) { console.warn(a + ' 실패:', e); return null; } };
+            const [ev, dr, rs] = await Promise.all([get('mev_list'), get('tdr_state'), get('rs_list')]);
+            if (!state.user || state.user.kakaoId !== who) return null;
+            state.ops = { ev, dr, rs };
+            gtHomeRefresh();
+            return state.ops;
+        }
+        async function gtOpsReload() {
+            await gtOpsLoad();
+            if (state.gatheoTab === 'admin' && state.adminTab === 'opsm') { const c = document.getElementById('opsAdmin'); if (c && c.parentNode) renderAdminOpsmSection(c.parentNode); }
+            else if (['ev', 'draft', 'sheet'].includes(state.mypageSub)) renderMypageSubView();
+        }
+        const mevClosed = (e) => e.status !== 'open' || (e.deadline && opsToday() > String(e.deadline));
+        const mevWhen = (e) => [e.event_date ? _gtFmtDate(e.event_date) : '', e.time_text || ''].filter(Boolean).join(' ') || '일정 미정';
+        function _opsSheets() { const t = opsToday(); return ((state.ops && state.ops.rs && state.ops.rs.sheets) || []).filter(s => s.status === 'published' && String(s.event_date) >= t).sort((a, b) => String(a.event_date).localeCompare(String(b.event_date))); }
+        function _opsDraftTodo() {
+            const d = state.ops && state.ops.dr; if (!d || !d.draft || !d.mine) return '';
+            if (d.draft.status === 'leads' && d.mine.is_lead && !(d.mine.genre && d.mine.artists)) return '보컬 카드를 작성해주세요';
+            if (d.draft.status === 'picks' && !d.mine.is_lead && !(d.mine.picks || []).length) return '1~3지망을 골라주세요';
+            return '';
+        }
+        // 홈 카드: 신청 받는 행사 · 내가 할 일이 있는 팀 배정 · 7일 안의 시간표
+        function gtOpsHomeHTML() {
+            const o = state.ops; if (!o) return '';
+            const out = [];
+            ((o.ev && o.ev.events) || []).filter(e => !mevClosed(e)).slice(0, 2).forEach(e => {
+                const mine = o.ev.mine && o.ev.mine[e.id];
+                out.push(`<button type="button" class="gt-card ops-home" onclick="gtMypageSub('ev')"><span class="gt-chip ${mine ? 'ok' : 'wn'}">${mine ? '신청함' : '신청 받는 중'}</span><b>${escapeHtml(e.title)}</b><small>${escapeHtml(mevWhen(e))}${e.deadline ? ` · ${_gtFmtDate(e.deadline)}까지 신청` : ''}</small><i>›</i></button>`);
+            });
+            const todo = _opsDraftTodo();
+            if (todo) out.push(`<button type="button" class="gt-card ops-home" onclick="gtMypageSub('draft')"><span class="gt-chip wn">할 일</span><b>${escapeHtml(o.dr.draft.title)}</b><small>${todo}${o.dr.draft.deadline ? ` · ${_gtFmtDate(o.dr.draft.deadline)}까지` : ''}</small><i>›</i></button>`);
+            _opsSheets().filter(s => opsDday(s.event_date) <= 7).slice(0, 1).forEach(s => {
+                const d = opsDday(s.event_date);
+                out.push(`<button type="button" class="gt-card ops-home" onclick="state.opsSheetId='${s.id}';gtMypageSub('sheet')"><span class="gt-chip ok">${d === 0 ? '오늘' : 'D-' + d}</span><b>${escapeHtml(s.title)}</b><small>당일 시간표 · ${_gtFmtDate(s.event_date)}${s.place ? ' · ' + escapeHtml(s.place) : ''}</small><i>›</i></button>`);
+            });
+            return out.length ? `<div id="gtOpsHome">${out.join('')}</div>` : '';
+        }
+        function gtOpsRowsHTML() {
+            const o = state.ops; if (!o) return '';
+            const rows = [];
+            const evs = (o.ev && o.ev.events) || [];
+            if (evs.length) { const open = evs.filter(e => !mevClosed(e)).length; rows.push(`<button type="button" id="gtEvRow" onclick="gtMypageSub('ev')"><span class="ic">🎉</span>행사 신청<span class="r">${open ? `신청 받는 중 ${open}` : '지난 행사'}</span></button>`); }
+            if (o.dr && o.dr.draft && (o.dr.mine || o.dr.draft.status === 'done')) rows.push(`<button type="button" id="gtDraftRow" onclick="gtMypageSub('draft')"><span class="ic">🎸</span>팀 배정<span class="r">${escapeHtml(o.dr.draft.title)} · ${OPS_DRAFT_STEPS[o.dr.draft.status]}</span></button>`);
+            const sh = _opsSheets();
+            if (sh.length) rows.push(`<button type="button" id="gtSheetRow" onclick="state.opsSheetId='${sh[0].id}';gtMypageSub('sheet')"><span class="ic">🗓️</span>당일 시간표<span class="r">${escapeHtml(sh[0].title)} · ${_gtFmtDate(sh[0].event_date)}</span></button>`);
+            return rows.join('');
+        }
+
+        // ── ① 행사 신청(멤버) ──
+        function gtEvListHTML() {
+            const o = state.ops && state.ops.ev; const evs = (o && o.events) || [];
+            if (!evs.length) return '<div class="gt-card" style="text-align:center;color:var(--wds-gray-500);font-size:0.88rem">지금 신청 받는 행사가 없어요</div>';
+            return `<div id="gtEvList">${evs.map(e => {
+                const mine = o.mine && o.mine[e.id]; const closed = mevClosed(e); const cnt = (o.counts && o.counts[e.id]) || 0;
+                const full = e.capacity && cnt >= e.capacity && !mine;
+                const ans = mine ? Object.entries(mine.form_data || {}).filter(([, v]) => v !== '' && v !== false).map(([k, v]) => `${escapeHtml(k)}: ${v === true ? '예' : escapeHtml(String(v))}`).join(' · ') : '';
+                return `<div class="gt-card ops-ev" data-id="${e.id}">
+                    <div class="gt-row"><span class="gt-chip ${closed ? '' : 'ok'}">${closed ? '신청 마감' : '신청 받는 중'}</span>${mine ? '<span class="gt-chip ok">신청함</span>' : ''}</div>
+                    <h3>${escapeHtml(e.title)}</h3>
+                    <dl class="ops-kv"><dt>일시</dt><dd>${escapeHtml(mevWhen(e))}</dd>${e.place ? `<dt>장소</dt><dd>${escapeHtml(e.place)}</dd>` : ''}<dt>참가비</dt><dd>${opsWon(e.fee)}</dd>${e.deadline ? `<dt>신청 마감</dt><dd>${_gtFmtDate(e.deadline)}</dd>` : ''}<dt>신청</dt><dd>${cnt}명${e.capacity ? ` / 정원 ${e.capacity}명` : ''}</dd></dl>
+                    ${e.descr ? `<p class="ops-desc">${escapeHtml(e.descr)}</p>` : ''}
+                    ${mine ? `<div class="ops-mine">${ans ? `<div>${ans}</div>` : ''}${e.fee > 0 ? `<div>참가비 ${mine.paid_at ? '<b class="ok">입금 확인됨</b>' : '<b class="wn">입금 확인 전</b>'}</div>` : ''}</div>` : ''}
+                    ${closed ? '' : `<div class="ops-acts">${mine ? `<button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-sm" onclick="gtEvSheet('${e.id}')">신청 내용 수정</button><button type="button" class="gaa-btn gaa-btn-ghost-danger gaa-btn-sm" onclick="gtEvCancel('${e.id}')">신청 취소</button>` : `<button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" ${full ? 'disabled' : ''} onclick="gtEvSheet('${e.id}')">${full ? '정원 마감' : '신청하기'}</button>`}</div>`}
+                </div>`;
+            }).join('')}</div>`;
+        }
+        function gtEvSheet(id) {
+            const o = state.ops && state.ops.ev; const e = ((o && o.events) || []).find(x => x.id === id); if (!e) return;
+            const cur = ((o.mine && o.mine[id]) || {}).form_data || {};
+            const fields = (e.form_fields || []).map((f, i) => {
+                const v = cur[f.label]; const req = f.required ? ' <em>*</em>' : '';
+                if (f.type === 'check') return `<label class="ops-check"><input type="checkbox" id="evF${i}" ${v === true ? 'checked' : ''}> <span>${escapeHtml(f.label)}${req}</span></label>`;
+                if (f.type === 'select') return `<label>${escapeHtml(f.label)}${req}<select class="ops-in" id="evF${i}"><option value="">선택</option>${(f.options || []).map(x => `<option ${v === x ? 'selected' : ''}>${escapeHtml(x)}</option>`).join('')}</select></label>`;
+                return `<label>${escapeHtml(f.label)}${req}<input type="text" class="ops-in" id="evF${i}" maxlength="200" value="${escapeHtml(v || '')}"></label>`;
+            }).join('');
+            gtSheetOpen(e.title, `<div class="ops-form" id="gtEvForm">
+                <p class="ops-note">${escapeHtml(mevWhen(e))}${e.place ? ' · ' + escapeHtml(e.place) : ''} · 참가비 ${opsWon(e.fee)}</p>
+                ${fields || '<p class="ops-note">추가로 적을 내용은 없어요. 아래 버튼을 누르면 신청됩니다.</p>'}
+                <div id="gtEvResult" class="ops-result"></div>
+                <button type="button" class="gaa-btn gaa-btn-primary gaa-btn-block" id="gtEvSubmit" onclick="gtEvSubmit('${id}')">${o.mine && o.mine[id] ? '수정 저장' : '신청하기'}</button>
+            </div>`);
+        }
+        async function gtEvSubmit(id) {
+            const e = (((state.ops || {}).ev || {}).events || []).find(x => x.id === id); if (!e) return;
+            const res = document.getElementById('gtEvResult'); const btn = document.getElementById('gtEvSubmit');
+            const data = {};
+            (e.form_fields || []).forEach((f, i) => { const el = document.getElementById('evF' + i); if (el) data[f.label] = f.type === 'check' ? el.checked : el.value.trim(); });
+            const miss = (e.form_fields || []).find(f => f.required && (data[f.label] === '' || data[f.label] === false));
+            if (miss) { res.textContent = `「${miss.label}」 항목을 채워주세요.`; return; }
+            btn.disabled = true;
+            const out = await _gwAction('mev_apply', { id, form_data: data }, { interactive: true });
+            btn.disabled = false;
+            if (!out || !out.ok) { res.textContent = opsMsg(out); return; }
+            gtSheetClose(); showToast('신청했어요' + (e.fee > 0 ? ' — 참가비 입금은 안내를 확인해주세요' : ''));
+            gtOpsReload();
+        }
+        async function gtEvCancel(id) {
+            if (!confirm('이 행사 신청을 취소할까요?')) return;
+            const out = await _gwAction('mev_cancel', { id }, { interactive: true });
+            if (!out || !out.ok) return showToast(opsMsg(out), 4000);
+            showToast('신청을 취소했어요'); gtOpsReload();
+        }
+
+        // ── ② 팀 배정(멤버) ──
+        function _drCardHTML(l, extra) { return `<div class="ops-vcard"><b>${l.no}번${l.profile_id ? ' · ' + escapeHtml(opsName(l.profile_id)) : ''}</b><span>${l.genre ? escapeHtml(l.genre) : '<i>아직 작성 전</i>'}</span>${l.artists ? `<small>${escapeHtml(l.artists)}</small>` : ''}${extra || ''}</div>`; }
+        function gtDraftHTML() {
+            const d = state.ops && state.ops.dr;
+            if (!d || !d.draft) return '<div class="gt-card" style="text-align:center;color:var(--wds-gray-500);font-size:0.88rem">진행 중인 팀 배정이 없어요</div>';
+            const dr = d.draft, me = d.mine, leads = d.leads || [];
+            const head = `<div class="gt-card" id="gtDraft"><div class="gt-row"><span class="gt-chip ${dr.status === 'done' ? 'ok' : 'wn'}">${OPS_DRAFT_STEPS[dr.status]}</span>${dr.deadline && dr.status !== 'done' ? `<small style="margin-left:auto;color:var(--wds-gray-500)">${_gtFmtDate(dr.deadline)}까지</small>` : ''}</div><h3 class="ops-h3">${escapeHtml(dr.title)}</h3>`;
+            if (dr.status === 'done') {
+                const byTeam = (no) => (d.teams || []).filter(t => t.team_no === no).sort((a, b) => TEAM_SESSIONS.indexOf(a.session) - TEAM_SESSIONS.indexOf(b.session));
+                const myNo = me ? (me.is_lead ? me.no : me.team_no) : null;
+                return head + `<p class="ops-note">팀이 정해졌어요. 팀 목록에도 등록돼 있습니다.</p>${leads.map(l => `<div class="ops-team${myNo === l.no ? ' mine' : ''}"><b>${l.no}번 팀 · ${escapeHtml(l.genre || '')}</b>${byTeam(l.no).map(t => `<span>${t.is_lead ? '👑 ' : ''}${escapeHtml(t.session)} ${escapeHtml(opsName(t.profile_id))}</span>`).join('')}</div>`).join('')}</div>`;
+            }
+            if (!me) return head + `<p class="ops-note">이번 배정 대상이 아니에요. 참여하고 싶으면 운영진에게 말씀해주세요.</p></div>`;
+            if (dr.status === 'leads') {
+                if (me.is_lead) return head + `<p class="ops-note">보컬 카드를 작성해주세요. ${dr.hide_vocal ? '세션 멤버에게는 <b>번호·장르·아티스트만</b> 보이고 이름은 가려집니다.' : ''}</p>
+                    <div class="ops-form"><label>하고 싶은 장르<input type="text" class="ops-in" id="drGenre" maxlength="30" value="${escapeHtml(me.genre || '')}" placeholder="예: 모던 록"></label>
+                    <label>하고 싶은 아티스트·곡<input type="text" class="ops-in" id="drArtists" maxlength="80" value="${escapeHtml(me.artists || '')}" placeholder="예: 실리카겔, 새소년"></label>
+                    <div id="drResult" class="ops-result"></div><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-block" id="drLeadBtn" onclick="gtDraftLeadSave()">${me.genre ? '수정 저장' : '저장'}</button></div></div>`;
+                return head + `<p class="ops-note">보컬들이 카드를 작성하고 있어요. 다 모이면 지망을 고를 수 있습니다.</p><div class="ops-vcards">${leads.map(l => _drCardHTML(l)).join('')}</div></div>`;
+            }
+            if (dr.status === 'picks') {
+                if (me.is_lead) return head + `<p class="ops-note">세션 멤버들이 지망을 고르고 있어요. 내 카드는 <b>${me.no}번</b>입니다.</p><div class="ops-vcards">${leads.map(l => _drCardHTML(l)).join('')}</div></div>`;
+                const picks = me.picks || [];
+                const closed = dr.deadline && opsToday() > String(dr.deadline);
+                const sel = (i) => `<label>${i + 1}지망${i === 0 ? ' <em>*</em>' : ''}<select class="ops-in" id="drPick${i}"><option value="">${i === 0 ? '선택' : '없음'}</option>${leads.map(l => `<option value="${l.no}" ${picks[i] === l.no ? 'selected' : ''}>${l.no}번 · ${escapeHtml(l.genre || '')}</option>`).join('')}</select></label>`;
+                return head + `<p class="ops-note">내 세션: <b>${escapeHtml(me.session)}</b> · 카드를 보고 1~3지망을 골라주세요.${dr.hide_vocal ? ' 보컬 이름은 배정이 끝난 뒤 공개됩니다.' : ''}</p><div class="ops-vcards">${leads.map(l => _drCardHTML(l)).join('')}</div>
+                    ${closed ? '<p class="ops-note">지망 선택이 마감됐어요.</p>' : `<div class="ops-form">${sel(0)}${sel(1)}${sel(2)}<div id="drResult" class="ops-result"></div><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-block" id="drPickBtn" onclick="gtDraftPickSave()">${picks.length ? '지망 수정' : '지망 제출'}</button></div>`}</div>`;
+            }
+            return head + `<p class="ops-note">운영진이 지망을 보고 팀을 짜고 있어요. 끝나면 여기에 결과가 올라옵니다.</p></div>`;
+        }
+        async function gtDraftLeadSave() {
+            const res = document.getElementById('drResult'); const btn = document.getElementById('drLeadBtn');
+            const genre = document.getElementById('drGenre').value.trim(), artists = document.getElementById('drArtists').value.trim();
+            if (!genre || !artists) { res.textContent = '장르와 아티스트를 적어주세요.'; return; }
+            btn.disabled = true; const out = await _gwAction('tdr_lead', { genre, artists }, { interactive: true }); btn.disabled = false;
+            if (!out || !out.ok) { res.textContent = opsMsg(out); return; }
+            showToast('보컬 카드를 저장했어요'); gtOpsReload();
+        }
+        async function gtDraftPickSave() {
+            const res = document.getElementById('drResult'); const btn = document.getElementById('drPickBtn');
+            const picks = [0, 1, 2].map(i => Number(document.getElementById('drPick' + i).value) || 0).filter(Boolean);
+            if (!Number(document.getElementById('drPick0').value)) { res.textContent = '1지망은 꼭 골라주세요.'; return; }
+            if (new Set(picks).size !== picks.length) { res.textContent = '같은 카드를 두 번 고를 수 없어요.'; return; }
+            btn.disabled = true; const out = await _gwAction('tdr_pick', { picks }, { interactive: true }); btn.disabled = false;
+            if (!out || !out.ok) { res.textContent = opsMsg(out); return; }
+            showToast('지망을 제출했어요'); gtOpsReload();
+        }
+
+        // ── ③ 당일 시간표(멤버) ──
+        function _rsRowsHTML(s, myTeams) {
+            const teamName = (id) => { const t = (state.teams || []).find(x => String(x.id) === String(id)); return t ? t.name : ''; };
+            const fresh = (r) => r.ch && Date.now() - new Date(r.ch).getTime() < 72 * 3600e3;
+            return (s.rows || []).map(r => { const mine = r.team_id && myTeams.has(String(r.team_id)); const tn = r.team_id ? teamName(r.team_id) : '';
+                return `<div class="ops-rs-row k-${r.kind}${mine ? ' mine' : ''}"><time>${r.t}${r.e ? `<small>~${r.e}</small>` : ''}</time><div><b>${escapeHtml(r.label || tn || OPS_KINDS[r.kind])}</b><span>${OPS_KINDS[r.kind]}${tn && r.label ? ' · ' + escapeHtml(tn) : ''}${r.note ? ' · ' + escapeHtml(r.note) : ''}</span></div>${mine ? '<em class="me">내 순서</em>' : ''}${fresh(r) ? '<em class="ch">변경</em>' : ''}</div>`; }).join('') || '<p class="ops-note">아직 적힌 일정이 없어요.</p>';
+        }
+        function gtRunSheetHTML() {
+            const sheets = _opsSheets();
+            if (!sheets.length) return '<div class="gt-card" style="text-align:center;color:var(--wds-gray-500);font-size:0.88rem">공개된 시간표가 없어요</div>';
+            const s = sheets.find(x => x.id === state.opsSheetId) || sheets[0];
+            const me = _gtMe(); const myTeams = new Set(_myActiveTeams(me && me.id).map(t => String(t.id)));
+            const late = ((state.ops.rs.lates) || []).find(l => l.sheet_id === s.id && me && String(l.profile_id) === String(me.id));
+            const d = opsDday(s.event_date);
+            return `${sheets.length > 1 ? `<div class="ops-seg">${sheets.map(x => `<button type="button" class="${x.id === s.id ? 'on' : ''}" onclick="state.opsSheetId='${x.id}';renderMypageSubView()">${escapeHtml(x.title)}</button>`).join('')}</div>` : ''}
+                <div class="gt-card" id="gtRunSheet"><div class="gt-row"><span class="gt-chip ok">${d === 0 ? '오늘' : 'D-' + d}</span><small style="margin-left:auto;color:var(--wds-gray-500)">${new Date(s.updated_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 수정</small></div>
+                <h3 class="ops-h3">${escapeHtml(s.title)}</h3><p class="ops-note">${_gtFmtDate(s.event_date)}${s.place ? ' · ' + escapeHtml(s.place) : ''}</p>
+                ${s.note ? `<p class="ops-desc">${escapeHtml(s.note)}</p>` : ''}
+                <div class="ops-rs">${_rsRowsHTML(s, myTeams)}</div>
+                <div class="ops-acts">${late ? `<span class="ops-late">⏰ 지각 알림 보냄 · ${escapeHtml(late.eta)} 도착 예정</span><button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-sm" onclick="gtLateClear('${s.id}')">취소</button>` : `<button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-sm" id="gtLateBtn" onclick="gtLateSheet('${s.id}')">⏰ 늦어요</button>`}</div></div>`;
+        }
+        function gtLateSheet(id) {
+            gtSheetOpen('늦어요', `<div class="ops-form"><p class="ops-note">운영진에게 알림이 갑니다.</p>
+                <label>예상 도착 시간 <em>*</em><input type="text" class="ops-in" id="lateEta" maxlength="20" placeholder="예: 14:20 / 10분 늦음"></label>
+                <label>한마디(선택)<input type="text" class="ops-in" id="lateNote" maxlength="80" placeholder="예: 지하철 지연"></label>
+                <div id="lateResult" class="ops-result"></div><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-block" id="lateBtn" onclick="gtLateSend('${id}')">알리기</button></div>`);
+        }
+        async function gtLateSend(id) {
+            const res = document.getElementById('lateResult'); const btn = document.getElementById('lateBtn');
+            const eta = document.getElementById('lateEta').value.trim(); if (!eta) { res.textContent = '예상 도착 시간을 적어주세요.'; return; }
+            btn.disabled = true; const out = await _gwAction('rs_late', { id, eta, note: document.getElementById('lateNote').value.trim() }, { interactive: true }); btn.disabled = false;
+            if (!out || !out.ok) { res.textContent = opsMsg(out); return; }
+            gtSheetClose(); showToast('운영진에게 알렸어요'); gtOpsReload();
+        }
+        async function gtLateClear(id) { const out = await _gwAction('rs_late_clear', { id }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000); showToast('지각 알림을 취소했어요'); gtOpsReload(); }
+
+        // ══════════ 관리자 › 「🎉 행사·팀 배정」(세션장 이상) ══════════
+        async function renderAdminOpsmSection(container) {
+            if (!canApproveRes()) { container.innerHTML = '<p class="ops-note">세션장 이상만 볼 수 있습니다.</p>'; return; }
+            if (!state.ops) await gtOpsLoad();
+            if (!document.body.contains(container) || state.adminTab !== 'opsm') return;
+            const tab = state.opsAdminTab || 'ev';
+            const o = state.ops || {};
+            const missing = !o.ev && !o.dr && !o.rs;
+            const body = missing ? `<p class="ops-note" id="opsMissing">기능을 쓰려면 Supabase SQL Editor 에서 <b>20261230_member_ops.sql</b> 을 한 번 실행해주세요.</p>` : (tab === 'ev' ? opsAdminEvHTML() : tab === 'draft' ? opsAdminDraftHTML() : opsAdminSheetHTML());
+            container.innerHTML = `<div id="opsAdmin"><div class="ops-seg">${[['ev', '🎉 행사 신청'], ['draft', '🎸 팀 배정'], ['sheet', '🗓️ 당일 시간표']].map(([k, l]) => `<button type="button" class="${tab === k ? 'on' : ''}" data-k="${k}" onclick="state.opsAdminTab='${k}';state.opsEdit=null;renderAdminOpsmSection(this.closest('#opsAdmin').parentNode)">${l}</button>`).join('')}</div>${body}</div>`;
+        }
+        const _opsRe = () => { const c = document.getElementById('opsAdmin'); if (c) renderAdminOpsmSection(c.parentNode); };
+
+        // 행사(운영)
+        function _evFieldRowsHTML() {
+            return (state.opsEvFields || []).map((f, i) => `<div class="ops-q"><input type="text" class="ops-in" placeholder="질문 (예: 차량 지원 가능?)" maxlength="40" value="${escapeHtml(f.label || '')}" oninput="state.opsEvFields[${i}].label=this.value">
+                <select class="ops-in" onchange="state.opsEvFields[${i}].type=this.value;document.getElementById('evQList').innerHTML=_evFieldRowsHTML()"><option value="text" ${f.type === 'text' ? 'selected' : ''}>글자 입력</option><option value="select" ${f.type === 'select' ? 'selected' : ''}>선택지</option><option value="check" ${f.type === 'check' ? 'selected' : ''}>체크</option></select>
+                ${f.type === 'select' ? `<input type="text" class="ops-in wide" placeholder="선택지를 쉼표로 (예: 가능, 불가)" value="${escapeHtml((f.options || []).join(', '))}" oninput="state.opsEvFields[${i}].options=this.value.split(',').map(x=>x.trim()).filter(Boolean)">` : ''}
+                <label class="ops-check"><input type="checkbox" ${f.required ? 'checked' : ''} onchange="state.opsEvFields[${i}].required=this.checked"> <span>필수</span></label>
+                <button type="button" class="gaa-btn gaa-btn-ghost-danger gaa-btn-xs" onclick="state.opsEvFields.splice(${i},1);document.getElementById('evQList').innerHTML=_evFieldRowsHTML()">삭제</button></div>`).join('');
+        }
+        function opsAdminEvHTML() {
+            const o = state.ops.ev || { events: [], counts: {}, apps: [] };
+            const ed = state.opsEdit && state.opsEdit.kind === 'ev' ? state.opsEdit : null;
+            if (ed) {
+                const e = ed.id ? o.events.find(x => x.id === ed.id) || {} : {};
+                return `<div class="ops-form" id="evForm"><h3 class="ops-h3">${ed.id ? '행사 수정' : '새 행사'}</h3>
+                    <label>행사 이름 <em>*</em><input type="text" class="ops-in" id="evTitle" maxlength="60" value="${escapeHtml(e.title || '')}" placeholder="예: 2027 겨울 MT"></label>
+                    <div class="ops-grid"><label>날짜<input type="date" class="ops-in" id="evDate" value="${e.event_date || ''}"></label><label>시간<input type="text" class="ops-in" id="evTime" maxlength="30" value="${escapeHtml(e.time_text || '')}" placeholder="예: 14:00 집합"></label>
+                    <label>장소<input type="text" class="ops-in" id="evPlace" maxlength="60" value="${escapeHtml(e.place || '')}"></label><label>참가비(원)<input type="text" inputmode="numeric" class="ops-in" id="evFee" value="${e.fee || ''}" placeholder="0 = 무료"></label>
+                    <label>신청 마감일<input type="date" class="ops-in" id="evDeadline" value="${e.deadline || ''}"></label><label>정원(명)<input type="text" inputmode="numeric" class="ops-in" id="evCap" value="${e.capacity || ''}" placeholder="비우면 제한 없음"></label></div>
+                    <label>안내<textarea class="ops-in" id="evDescr" rows="4" maxlength="1000" placeholder="일정·준비물·입금 계좌 등">${escapeHtml(e.descr || '')}</textarea></label>
+                    <div class="ops-sub">신청 때 받을 질문</div><div id="evQList">${_evFieldRowsHTML()}</div>
+                    <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-sm" onclick="state.opsEvFields.push({label:'',type:'text',required:false});document.getElementById('evQList').innerHTML=_evFieldRowsHTML()">+ 질문</button>
+                    <div id="evResult" class="ops-result"></div>
+                    <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="evSaveBtn" onclick="opsEvSave()">저장</button><button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-sm" onclick="state.opsEdit=null;_opsRe()">취소</button></div></div>`;
+            }
+            const view = state.opsEdit && state.opsEdit.kind === 'evapps' ? state.opsEdit.id : null;
+            return `<div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="evNewBtn" onclick="state.opsEvFields=[];state.opsEdit={kind:'ev'};_opsRe()">+ 새 행사</button></div>
+                ${o.events.length ? o.events.map(e => { const cnt = (o.counts || {})[e.id] || 0; const closed = mevClosed(e);
+                    return `<div class="ops-item" data-id="${e.id}"><div class="gt-row"><b>${escapeHtml(e.title)}</b><span class="status-badge sm ${closed ? 'status-neutral' : 'status-approved'}">${closed ? '마감' : '신청 받는 중'}</span></div>
+                    <small>${escapeHtml(mevWhen(e))} · 참가비 ${opsWon(e.fee)} · 신청 ${cnt}명${e.capacity ? '/' + e.capacity : ''}${e.deadline ? ` · ${_gtFmtDate(e.deadline)} 마감` : ''}</small>
+                    <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="state.opsEdit=${view === e.id ? 'null' : `{kind:'evapps',id:'${e.id}'}`};_opsRe()">신청자 ${cnt}</button>
+                    <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="opsEvEdit('${e.id}')">수정</button>
+                    <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="opsEvToggle('${e.id}')">${e.status === 'open' ? '신청 마감' : '다시 열기'}</button>
+                    <button type="button" class="gaa-btn gaa-btn-ghost-danger gaa-btn-xs" onclick="opsEvDelete('${e.id}')">삭제</button></div>
+                    ${view === e.id ? opsEvAppsHTML(e) : ''}</div>`; }).join('') : '<p class="ops-note">아직 만든 행사가 없습니다.</p>'}`;
+        }
+        function _opsTargets() { return (state.cachedMembers || []).filter(m => m.member_type !== 'band' && !isHiddenMember(m)); }
+        function opsEvAppsHTML(e) {
+            const apps = ((state.ops.ev.apps) || []).filter(a => a.event_id === e.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+            const ids = new Set(apps.map(a => String(a.profile_id)));
+            const none = _opsTargets().filter(m => !ids.has(String(m.id)));
+            const fields = e.form_fields || [];
+            const paid = apps.filter(a => a.paid_at).length;
+            return `<div class="ops-apps" id="evApps"><div class="ops-sub">신청 ${apps.length}명${e.fee > 0 ? ` · 입금 확인 ${paid}명 · 합계 ${opsWon(paid * e.fee)}` : ''}</div>
+                ${apps.map(a => `<div class="ops-app"><b>${escapeHtml(opsName(a.profile_id))}</b><span>${fields.map(f => { const v = (a.form_data || {})[f.label]; return v === '' || v === false || v == null ? '' : `${escapeHtml(f.label)}: ${v === true ? '예' : escapeHtml(String(v))}`; }).filter(Boolean).join(' · ')}</span>${e.fee > 0 ? `<button type="button" class="gaa-btn gaa-btn-xs ${a.paid_at ? 'gaa-btn-secondary' : 'gaa-btn-primary'}" onclick="opsEvPaid('${e.id}','${a.profile_id}',${a.paid_at ? 'false' : 'true'})">${a.paid_at ? '✓ 입금 확인됨' : '입금 확인'}</button>` : ''}</div>`).join('') || '<p class="ops-note">아직 신청이 없습니다.</p>'}
+                <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="opsEvCsv('${e.id}')">명단 파일 받기</button>
+                <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="gaaCopySheet(${JSON.stringify(none.map(m => m.name).join(', ')).replace(/"/g, '&quot;')}, '미신청 ${none.length}명')">미신청 ${none.length}명 이름 복사</button></div></div>`;
+        }
+        function opsEvEdit(id) { const e = state.ops.ev.events.find(x => x.id === id); if (!e) return; state.opsEvFields = JSON.parse(JSON.stringify(e.form_fields || [])); state.opsEdit = { kind: 'ev', id }; _opsRe(); }
+        async function opsEvSave() {
+            const res = document.getElementById('evResult'); const btn = document.getElementById('evSaveBtn'); const v = (id) => document.getElementById(id).value.trim();
+            const ed = state.opsEdit || {}; const old = ed.id ? state.ops.ev.events.find(x => x.id === ed.id) : null;
+            if (!v('evTitle')) { res.textContent = '행사 이름을 적어주세요.'; return; }
+            const bad = (state.opsEvFields || []).find(f => !String(f.label || '').trim() || (f.type === 'select' && !(f.options || []).length));
+            if (bad) { res.textContent = '질문 이름(선택지 질문은 선택지도)을 채우거나 빈 질문을 삭제해주세요.'; return; }
+            btn.disabled = true;
+            const out = await _gwAction('mev_save', { id: ed.id, title: v('evTitle'), event_date: v('evDate'), time_text: v('evTime'), place: v('evPlace'), fee: v('evFee').replace(/\D/g, ''), deadline: v('evDeadline'), capacity: v('evCap').replace(/\D/g, ''), descr: v('evDescr'), form_fields: state.opsEvFields, status: old ? old.status : 'open' }, { interactive: true });
+            btn.disabled = false;
+            if (!out || !out.ok) { res.textContent = opsMsg(out); return; }
+            state.opsEdit = null; showToast('저장했습니다');
+            if (!ed.id && confirm('멤버들에게 「새 행사 신청」 푸시 알림을 보낼까요?\n(알림을 켠 멤버에게만 갑니다)')) _memberPush('event', { title: v('evTitle') });
+            await gtOpsLoad(); _opsRe();
+        }
+        async function opsEvToggle(id) { const e = state.ops.ev.events.find(x => x.id === id); if (!e) return; const out = await _gwAction('mev_save', { ...e, status: e.status === 'open' ? 'closed' : 'open' }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000); await gtOpsLoad(); _opsRe(); }
+        async function opsEvDelete(id) { if (!confirm('이 행사와 신청 명단을 모두 삭제할까요? 되돌릴 수 없습니다.')) return; const out = await _gwAction('mev_delete', { id }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000); state.opsEdit = null; await gtOpsLoad(); _opsRe(); }
+        async function opsEvPaid(id, pid, paid) { const out = await _gwAction('mev_paid', { id, profile_id: pid, paid }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000); await gtOpsLoad(); _opsRe(); }
+        function opsEvCsv(id) {
+            const e = state.ops.ev.events.find(x => x.id === id); if (!e) return; const fields = e.form_fields || [];
+            const q = (s) => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
+            const rows = [['이름', ...fields.map(f => f.label), '입금 확인', '신청 시각'].map(q).join(',')];
+            (state.ops.ev.apps || []).filter(a => a.event_id === id).forEach(a => rows.push([opsName(a.profile_id), ...fields.map(f => { const x = (a.form_data || {})[f.label]; return x === true ? '예' : x === false ? '' : x; }), a.paid_at ? '확인' : '', new Date(a.created_at).toLocaleString('ko-KR')].map(q).join(',')));
+            const url = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+            const a = document.createElement('a'); a.href = url; a.download = `${e.title}-신청명단.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+
+        // 팀 배정(운영)
+        const DR_PER_TEAM = { '기타': 2 }; // 그 밖의 세션은 팀당 1명
+        function _drRosterDefault() {
+            const a = state.activity; const rows = (a && (a.rows || a.board)) || [];
+            const reg = rows.filter(r => r.category === 'regular' && TEAM_SESSIONS.includes(r.session) && (state.cachedMembers || []).some(m => String(m.id) === String(r.profile_id)));
+            if (reg.length) return { src: `${a.term.title} 배치표의 정기 멤버`, list: reg.map(r => ({ profile_id: String(r.profile_id), session: r.session })) };
+            return { src: '승인된 멤버 전체(메인 세션 기준)', list: _opsTargets().map(m => ({ profile_id: String(m.id), session: _teamSessionOf(m) })).filter(x => TEAM_SESSIONS.includes(x.session)) };
+        }
+        function _drRosterHTML() {
+            const r = state.opsRoster || [];
+            return TEAM_SESSIONS.map(s => { const l = r.filter(x => x.session === s); return `<div class="ops-ros"><b>${s} ${l.filter(x => !x.off).length}</b>${l.map(x => `<button type="button" class="ops-pill${x.off ? ' off' : ''}" onclick="opsRosterToggle('${x.profile_id}')">${escapeHtml(opsName(x.profile_id))}</button>`).join('')}</div>`; }).join('');
+        }
+        function opsRosterToggle(pid) { const x = (state.opsRoster || []).find(r => r.profile_id === pid); if (x) x.off = !x.off; const el = document.getElementById('drRoster'); if (el) el.innerHTML = _drRosterHTML(); }
+        // 지망 순서대로 채운다(1지망 → 2지망 → 3지망). 자리가 없으면 남겨 둔다(운영진이 협의해 직접 배정).
+        function opsDraftAuto(members) {
+            const leads = members.filter(m => m.is_lead).map(m => m.no);
+            const room = {}; leads.forEach(no => { room[no] = {}; });
+            const cap = (s) => DR_PER_TEAM[s] || 1;
+            members.filter(m => !m.is_lead && m.team_no).forEach(m => { if (room[m.team_no]) room[m.team_no][m.session] = (room[m.team_no][m.session] || 0) + 1; });
+            const free = members.filter(m => !m.is_lead && !m.team_no).sort(() => Math.random() - 0.5);
+            const out = [];
+            for (let rank = 0; rank < 3; rank++) for (const m of free) {
+                if (m._done) continue; const no = (m.picks || [])[rank]; if (!no || !room[no]) continue;
+                if ((room[no][m.session] || 0) >= cap(m.session)) continue;
+                room[no][m.session] = (room[no][m.session] || 0) + 1; m._done = true; out.push({ profile_id: m.profile_id, team_no: no });
+            }
+            free.forEach(m => { delete m._done; });
+            return out;
+        }
+        function opsAdminDraftHTML() {
+            const d = state.ops.dr || {}; const dr = d.draft; const ms = d.members || [];
+            if (state.opsEdit && state.opsEdit.kind === 'drnew') {
+                const def = _drRosterDefault(); if (!state.opsRoster) state.opsRoster = def.list.map(x => ({ ...x }));
+                return `<div class="ops-form" id="drForm"><h3 class="ops-h3">새 팀 배정</h3>
+                    <label>이름 <em>*</em><input type="text" class="ops-in" id="drTitle" maxlength="40" placeholder="예: 2027 상반기 1차 정기합주"></label>
+                    <label>지망 마감일<input type="date" class="ops-in" id="drDeadline"></label>
+                    <label class="ops-check"><input type="checkbox" id="drHide" checked> <span>보컬 이름 가리기 (세션 멤버는 번호·장르·아티스트만 보고 고름)</span></label>
+                    <div class="ops-sub">대상 멤버 — ${escapeHtml(def.src)} · 누르면 빼기/넣기</div><div id="drRoster">${_drRosterHTML()}</div>
+                    <p class="ops-note">보컬 한 명이 팀 하나가 됩니다.</p><div id="drResult" class="ops-result"></div>
+                    <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="drStartBtn" onclick="opsDraftCreate()">시작 · 보컬 카드 받기</button><button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-sm" onclick="state.opsEdit=null;state.opsRoster=null;_opsRe()">취소</button></div></div>`;
+            }
+            const newBtn = `<div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="drNewBtn" onclick="state.opsRoster=null;state.opsEdit={kind:'drnew'};_opsRe()">+ 새 팀 배정</button></div>`;
+            if (!dr) return newBtn + '<p class="ops-note">진행 중인 팀 배정이 없습니다. 보컬이 장르·아티스트 카드를 쓰고 → 세션 멤버가 1~3지망을 고르고 → 운영진이 배정하는 순서로 진행됩니다.</p>';
+            const leads = ms.filter(m => m.is_lead).sort((a, b) => a.no - b.no); const sess = ms.filter(m => !m.is_lead);
+            const steps = `<div class="ops-steps">${Object.entries(OPS_DRAFT_STEPS).map(([k, l], i) => `<span class="${k === dr.status ? 'on' : ''}">${i + 1}. ${l}</span>`).join('')}</div>`;
+            const head = `<div class="ops-item" id="drAdmin"><div class="gt-row"><b>${escapeHtml(dr.title)}</b></div><small>${dr.deadline ? _gtFmtDate(dr.deadline) + ' 마감 · ' : ''}보컬 ${leads.length}명 · 세션 ${sess.length}명${dr.hide_vocal ? ' · 보컬 이름 가림' : ''}</small>${steps}`;
+            const del = `<button type="button" class="gaa-btn gaa-btn-ghost-danger gaa-btn-xs" onclick="opsDraftDelete()">배정 삭제</button>`;
+            const copy = (list, title) => `gaaCopySheet(${JSON.stringify(list.map(m => opsName(m.profile_id)).join(', ')).replace(/"/g, '&quot;')}, '${title}')`;
+            if (dr.status === 'leads') {
+                const todo = leads.filter(l => !(l.genre && l.artists));
+                return head + `<div class="ops-vcards">${leads.map(l => _drCardHTML(l)).join('')}</div><p class="ops-note">작성 ${leads.length - todo.length}/${leads.length}</p>
+                    <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="drNextBtn" onclick="opsDraftStatus('picks')">지망 받기 시작</button>${todo.length ? `<button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="${copy(todo, '미작성 보컬')}">미작성 ${todo.length}명 이름 복사</button>` : ''}${del}</div></div>`;
+            }
+            if (dr.status === 'picks') {
+                const todo = sess.filter(m => !(m.picks || []).length);
+                return head + `<p class="ops-note">지망 제출 ${sess.length - todo.length}/${sess.length}</p><div class="ops-vcards">${leads.map(l => _drCardHTML(l, `<small>1지망 ${sess.filter(m => (m.picks || [])[0] === l.no).length}명</small>`)).join('')}</div>
+                    <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="drNextBtn" onclick="opsDraftStatus('assign')">지망 마감 · 배정하기</button>${todo.length ? `<button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="${copy(todo, '미제출')}">미제출 ${todo.length}명 이름 복사</button>` : ''}<button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-xs" onclick="opsDraftStatus('leads')">‹ 이전 단계</button>${del}</div></div>`;
+            }
+            const pk = (m) => (m.picks || []).length ? (m.picks || []).join('→') : '지망 없음';
+            const chip = (m) => `<button type="button" class="ops-pill${m.team_no && (m.picks || [])[0] !== m.team_no ? ' alt' : ''}" title="지망 ${pk(m)}" onclick="${dr.status === 'done' ? '' : `opsDraftMove('${m.profile_id}')`}">${escapeHtml(m.session)} ${escapeHtml(opsName(m.profile_id))}<small>${pk(m)}</small></button>`;
+            const board = leads.map(l => { const mine = sess.filter(m => m.team_no === l.no).sort((a, b) => TEAM_SESSIONS.indexOf(a.session) - TEAM_SESSIONS.indexOf(b.session));
+                const lack = TEAM_SESSIONS.filter(s => s !== '보컬' && !mine.some(m => m.session === s));
+                return `<div class="ops-team"><b>${l.no}번 · 👑 ${escapeHtml(opsName(l.profile_id))} · ${escapeHtml(l.genre || '')}</b>${mine.map(chip).join('')}${lack.length ? `<small class="lack">빈 자리: ${lack.join(', ')}</small>` : ''}</div>`; }).join('');
+            const left = sess.filter(m => !m.team_no);
+            if (dr.status === 'done') return newBtn + head + board + `<p class="ops-note">배정이 끝나 멤버들에게 공개됐습니다.</p><div class="ops-acts">${del}</div></div>`;
+            return head + `<p class="ops-note">이름을 누르면 팀을 옮길 수 있어요. 노란 테두리 = 1지망이 아닌 팀.</p>${board}
+                <div class="ops-team left" id="drLeft"><b>미배정 ${left.length}명</b>${left.map(chip).join('') || '<small>없음</small>'}</div>
+                <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-sm" id="drAutoBtn" onclick="opsDraftAutoRun()">지망대로 자동 배정</button><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="drFinishBtn" onclick="opsDraftFinish()">확정 · 팀 등록</button>
+                <button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-xs" onclick="opsDraftStatus('picks')">‹ 이전 단계</button>${del}</div></div>`;
+        }
+        async function opsDraftCreate() {
+            const res = document.getElementById('drResult'); const btn = document.getElementById('drStartBtn');
+            const title = document.getElementById('drTitle').value.trim(); if (!title) { res.textContent = '이름을 적어주세요.'; return; }
+            const roster = (state.opsRoster || []).filter(x => !x.off).map(x => ({ profile_id: x.profile_id, session: x.session }));
+            btn.disabled = true; const out = await _gwAction('tdr_save', { title, deadline: document.getElementById('drDeadline').value, hide_vocal: document.getElementById('drHide').checked, roster }, { interactive: true }); btn.disabled = false;
+            if (!out || !out.ok) { res.textContent = opsMsg(out); return; }
+            state.opsEdit = null; state.opsRoster = null; showToast('팀 배정을 시작했습니다 — 보컬들에게 카드 작성을 안내해주세요', 4000); await gtOpsLoad(); _opsRe();
+        }
+        async function opsDraftStatus(status) {
+            const dr = state.ops.dr.draft;
+            const out = await _gwAction('tdr_status', { draft_id: dr.id, status }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000);
+            if (status === 'picks' && confirm('세션 멤버들에게 「팀 지망 선택」 푸시 알림을 보낼까요?\n(알림을 켠 멤버에게만 갑니다)')) _memberPush('draft', { title: dr.title });
+            await gtOpsLoad(); _opsRe();
+        }
+        async function opsDraftAutoRun() {
+            const d = state.ops.dr; const items = opsDraftAuto(JSON.parse(JSON.stringify(d.members || [])));
+            if (!items.length) return showToast('지망대로 넣을 수 있는 자리가 더 없어요 — 남은 사람은 직접 배정해주세요', 4000);
+            const out = await _gwAction('tdr_assign', { draft_id: d.draft.id, items }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000);
+            showToast(`${items.length}명을 배정했습니다`); await gtOpsLoad(); _opsRe();
+        }
+        function opsDraftMove(pid) {
+            const d = state.ops.dr; const m = (d.members || []).find(x => String(x.profile_id) === String(pid)); if (!m) return;
+            const leads = d.members.filter(x => x.is_lead).sort((a, b) => a.no - b.no);
+            gtSheetOpen(`${opsName(pid)} · ${m.session}`, `<div class="ops-form" id="drMove"><p class="ops-note">지망: ${(m.picks || []).length ? m.picks.map((n, i) => `${i + 1}지망 ${n}번`).join(' · ') : '제출 안 함'}</p>
+                <label>팀<select class="ops-in" id="drMoveSel"><option value="">미배정</option>${leads.map(l => `<option value="${l.no}" ${m.team_no === l.no ? 'selected' : ''}>${l.no}번 · ${escapeHtml(opsName(l.profile_id))} · ${escapeHtml(l.genre || '')}</option>`).join('')}</select></label>
+                <button type="button" class="gaa-btn gaa-btn-primary gaa-btn-block" id="drMoveBtn" onclick="opsDraftMoveSave('${pid}')">저장</button></div>`);
+        }
+        async function opsDraftMoveSave(pid) {
+            const v = document.getElementById('drMoveSel').value;
+            const out = await _gwAction('tdr_assign', { draft_id: state.ops.dr.draft.id, items: [{ profile_id: pid, team_no: v ? Number(v) : null }] }, { interactive: true });
+            if (!out || !out.ok) return showToast(opsMsg(out), 4000);
+            gtSheetClose(); await gtOpsLoad(); _opsRe();
+        }
+        async function opsDraftFinish() {
+            const d = state.ops.dr; const left = (d.members || []).filter(m => !m.is_lead && !m.team_no).length;
+            if (!confirm(`배정을 확정할까요?\n\n· 팀 목록에 팀 ${d.members.filter(m => m.is_lead).length}개가 새로 등록됩니다(보컬 = 팀장).\n· 멤버 전체에게 결과와 보컬 이름이 공개됩니다.${left ? `\n· 미배정 ${left}명은 팀 없이 남습니다.` : ''}\n\n확정한 뒤에는 여기서 고칠 수 없고, 팀 목록에서 직접 수정합니다.`)) return;
+            const btn = document.getElementById('drFinishBtn'); if (btn) btn.disabled = true;
+            const out = await _gwAction('tdr_finish', { draft_id: d.draft.id }, { interactive: true });
+            if (!out || !out.ok) { if (btn) btn.disabled = false; return showToast(opsMsg(out), 5000); }
+            showToast(`확정했습니다 — 팀 ${out.teams_created || 0}개 등록`, 4000);
+            try { if (typeof fetchTeams === 'function') await fetchTeams(); } catch (_) {}
+            await gtOpsLoad(); _opsRe();
+        }
+        async function opsDraftDelete() {
+            if (!confirm('이 팀 배정(카드·지망·배정 내용)을 삭제할까요? 이미 팀 목록에 등록된 팀은 그대로 남습니다.')) return;
+            const out = await _gwAction('tdr_delete', { draft_id: state.ops.dr.draft.id }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000);
+            await gtOpsLoad(); _opsRe();
+        }
+
+        // 당일 시간표(운영)
+        function _rsEditRowsHTML() {
+            const teams = (state.teams || []).filter(t => !isPastTeam(t));
+            return (state.opsRsRows || []).map((r, i) => `<div class="ops-q rs"><input type="time" class="ops-in" value="${r.t || ''}" onchange="state.opsRsRows[${i}].t=this.value" aria-label="시작"><input type="time" class="ops-in" value="${r.e || ''}" onchange="state.opsRsRows[${i}].e=this.value" aria-label="끝">
+                <select class="ops-in" onchange="state.opsRsRows[${i}].kind=this.value">${Object.entries(OPS_KINDS).map(([k, l]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                <select class="ops-in" onchange="state.opsRsRows[${i}].team_id=this.value"><option value="">팀 없음</option>${teams.map(t => `<option value="${t.id}" ${String(r.team_id) === String(t.id) ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}</select>
+                <input type="text" class="ops-in wide" maxlength="40" placeholder="내용 (예: 전체 집합, 1부 공연)" value="${escapeHtml(r.label || '')}" oninput="state.opsRsRows[${i}].label=this.value">
+                <input type="text" class="ops-in wide" maxlength="80" placeholder="메모 (선택)" value="${escapeHtml(r.note || '')}" oninput="state.opsRsRows[${i}].note=this.value">
+                <button type="button" class="gaa-btn gaa-btn-ghost-danger gaa-btn-xs" onclick="state.opsRsRows.splice(${i},1);document.getElementById('rsRows').innerHTML=_rsEditRowsHTML()">삭제</button></div>`).join('');
+        }
+        function opsAdminSheetHTML() {
+            const o = state.ops.rs || { sheets: [], lates: [] };
+            const ed = state.opsEdit && state.opsEdit.kind === 'rs' ? state.opsEdit : null;
+            if (ed) {
+                const s = ed.id ? o.sheets.find(x => x.id === ed.id) || {} : {};
+                return `<div class="ops-form" id="rsForm"><h3 class="ops-h3">${ed.id ? '시간표 수정' : '새 시간표'}</h3>
+                    <label>이름 <em>*</em><input type="text" class="ops-in" id="rsTitle" maxlength="60" value="${escapeHtml(s.title || '')}" placeholder="예: 3월 정기공연"></label>
+                    <div class="ops-grid"><label>날짜 <em>*</em><input type="date" class="ops-in" id="rsDate" value="${s.event_date || ''}"></label><label>장소<input type="text" class="ops-in" id="rsPlace" maxlength="60" value="${escapeHtml(s.place || '')}"></label></div>
+                    <label>공지(준비물·주의사항)<textarea class="ops-in" id="rsNote" rows="3" maxlength="500">${escapeHtml(s.note || '')}</textarea></label>
+                    <div class="ops-sub">일정 — 시작 · 끝 · 종류 · 팀 · 내용</div><div id="rsRows">${_rsEditRowsHTML()}</div>
+                    <button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-sm" id="rsAddRow" onclick="state.opsRsRows.push({t:'',e:'',kind:'rehearsal',label:'',team_id:'',note:''});document.getElementById('rsRows').innerHTML=_rsEditRowsHTML()">+ 줄 추가</button>
+                    <p class="ops-note">공개한 뒤 고친 줄에는 멤버 화면에 「변경」 표시가 3일 동안 붙습니다. 팀을 고르면 그 팀 멤버에게 「내 순서」로 강조됩니다.</p>
+                    <div id="rsResult" class="ops-result"></div>
+                    <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="rsPubBtn" onclick="opsRsSave('published')">${s.status === 'published' ? '저장' : '저장 · 멤버에게 공개'}</button>${s.status === 'published' ? '' : '<button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-sm" id="rsDraftBtn" onclick="opsRsSave(\'draft\')">임시 저장</button>'}<button type="button" class="gaa-btn gaa-btn-ghost gaa-btn-sm" onclick="state.opsEdit=null;_opsRe()">취소</button></div></div>`;
+            }
+            return `<div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-primary gaa-btn-sm" id="rsNewBtn" onclick="state.opsRsRows=[{t:'',e:'',kind:'gather',label:'전체 집합',team_id:'',note:''}];state.opsEdit={kind:'rs'};_opsRe()">+ 새 시간표</button></div>
+                ${o.sheets.length ? o.sheets.map(s => { const lates = (o.lates || []).filter(l => l.sheet_id === s.id);
+                    return `<div class="ops-item" data-id="${s.id}"><div class="gt-row"><b>${escapeHtml(s.title)}</b><span class="status-badge sm ${s.status === 'published' ? 'status-approved' : 'status-pending'}">${s.status === 'published' ? '공개됨' : '임시 저장'}</span></div>
+                    <small>${_gtFmtDate(s.event_date)}${s.place ? ' · ' + escapeHtml(s.place) : ''} · ${(s.rows || []).length}줄</small>
+                    ${lates.length ? `<div class="ops-lates">${lates.map(l => `<span>⏰ ${escapeHtml(opsName(l.profile_id))} · ${escapeHtml(l.eta)}${l.note ? ' · ' + escapeHtml(l.note) : ''}</span>`).join('')}</div>` : ''}
+                    <div class="ops-acts"><button type="button" class="gaa-btn gaa-btn-secondary gaa-btn-xs" onclick="opsRsEdit('${s.id}')">수정</button><button type="button" class="gaa-btn gaa-btn-ghost-danger gaa-btn-xs" onclick="opsRsDelete('${s.id}')">삭제</button></div></div>`; }).join('') : '<p class="ops-note">아직 만든 시간표가 없습니다. 공연·행사 당일의 집합·리허설·공연 순서를 한 화면에 올리면 멤버 홈에 일주일 전부터 뜹니다.</p>'}`;
+        }
+        function opsRsEdit(id) { const s = state.ops.rs.sheets.find(x => x.id === id); if (!s) return; state.opsRsRows = JSON.parse(JSON.stringify(s.rows || [])); state.opsEdit = { kind: 'rs', id }; _opsRe(); }
+        async function opsRsSave(status) {
+            const res = document.getElementById('rsResult'); const v = (id) => document.getElementById(id).value.trim(); const ed = state.opsEdit || {};
+            if (!v('rsTitle') || !v('rsDate')) { res.textContent = '이름과 날짜를 적어주세요.'; return; }
+            if ((state.opsRsRows || []).some(r => !r.t)) { res.textContent = '시작 시각이 빈 줄이 있어요. 채우거나 삭제해주세요.'; return; }
+            const btn = document.getElementById('rsPubBtn'); btn.disabled = true;
+            const out = await _gwAction('rs_save', { id: ed.id, title: v('rsTitle'), event_date: v('rsDate'), place: v('rsPlace'), note: v('rsNote'), rows: state.opsRsRows, status }, { interactive: true });
+            btn.disabled = false;
+            if (!out || !out.ok) { res.textContent = opsMsg(out); return; }
+            state.opsEdit = null; showToast(status === 'published' ? '저장 · 공개했습니다' : '임시 저장했습니다');
+            if (status === 'published' && (out.first_publish || out.changed > 0) && confirm(out.first_publish ? '멤버들에게 「당일 시간표」 푸시 알림을 보낼까요?\n(알림을 켠 멤버에게만 갑니다)' : `${out.changed}줄이 바뀌었습니다. 멤버들에게 「시간표가 바뀌었어요」 푸시 알림을 보낼까요?`)) _memberPush('sheet', { title: v('rsTitle'), changed: !out.first_publish });
+            await gtOpsLoad(); _opsRe();
+        }
+        async function opsRsDelete(id) { if (!confirm('이 시간표를 삭제할까요?')) return; const out = await _gwAction('rs_delete', { id }, { interactive: true }); if (!out || !out.ok) return showToast(opsMsg(out), 4000); await gtOpsLoad(); _opsRe(); }

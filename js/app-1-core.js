@@ -490,7 +490,7 @@
             _authResolved = true;
             applyPendingRoute();
             gtPushIntroOnce();
-            gtActPromptOnce(); // 활동 조사: 상태를 받아 두고, 열려 있는데 아직 응답 안 했으면 한 번 띄운다
+            gtOpsLoad(); gtActPromptOnce(); // 활동 조사: 상태를 받아 두고, 열려 있는데 아직 응답 안 했으면 한 번 띄운다
         }
 
         // 푸시 알림 안내(2026-11-30) — 멤버용 푸시(내 예약 승인·거절 · 새 공지 · 새 합주 일정)가 생겼다는 것을 계정·브라우저마다 **한 번** 알린다.
@@ -839,7 +839,7 @@
             state._attLoaded = null; state.myProfile = null;
             state.bandProfile = null;
             if (typeof bandGuideReset === 'function') bandGuideReset(); // 운영 안내 카드(출입 번호)가 다음 사람에게 남지 않게
-            state.activity = null; try { sessionStorage.removeItem('gaa_act_prompt'); } catch (_) {}
+            state.activity = null; state.ops = null; try { sessionStorage.removeItem('gaa_act_prompt'); } catch (_) {}
             state.spaceInfo = null; state.spaceInfoMissing = false; // 게더링 운영안내 › 공간 이용 안내의 출입 번호도
             state.bandNotices = [];
             state.bandMembers = [];
@@ -1790,7 +1790,7 @@
             }).join('')}</div>` : `<div class="gt-card" style="text-align:center;color:var(--wds-gray-500);font-size:0.84rem">아직 글이 없어요</div>`;
             const weekCnt = dates.filter(in7).length;
             el.innerHTML = `<div class="gt-hello"><h1>안녕하세요, ${escapeHtml(name)}님 👋</h1><p>이번 주 합주 ${weekCnt}건 · 내 예약 ${myRes.length}건 · 새 글 ${newPosts}</p></div>
-                ${bigHtml}${resHtml}${ntcHtml}
+                ${bigHtml}${gtOpsHomeHTML()}${resHtml}${ntcHtml}
                 <div class="gt-qa">
                     <button type="button" onclick="setGatheOTab('reservation')"><i>📅</i>예약하기</button>
                     <button type="button" onclick="setMemberTab('schedule')"><i>🗓️</i>일정표</button>
@@ -1892,7 +1892,7 @@
         function renderMypageSubView() {
             const c = document.getElementById('mypagePanelContent'); if (!c || !state.mypageSub) return;
             const kind = state.mypageSub;
-            const titles = { res: '내 예약', taste: '음악 취향', docs: '운영안내', activity: '활동 앨범', act: '활동 구분' };
+            const titles = { res: '내 예약', taste: '음악 취향', docs: '운영안내', activity: '활동 앨범', act: '활동 구분', ev: '행사 신청', draft: '팀 배정', sheet: '당일 시간표' };
             c.innerHTML = `<div class="gt-sub-head"><button type="button" class="cm-ib" onclick="state.mypageSub=null;renderMypagePanel()" aria-label="마이로">‹</button><h2>${titles[kind] || ''}</h2></div><div id="gtSubBody"></div>`;
             const body = document.getElementById('gtSubBody');
             if (kind === 'res') {
@@ -1907,6 +1907,8 @@
                 body.querySelectorAll('.docs-cat-tab').forEach(b => b.setAttribute('onclick', (b.getAttribute('onclick') || '').replace(/render\(\)/, 'renderMypageSubView()')));
             } else if (kind === 'act') {
                 body.innerHTML = gtActMyHTML();
+            } else if (kind === 'ev' || kind === 'draft' || kind === 'sheet') {
+                body.innerHTML = kind === 'ev' ? gtEvListHTML() : kind === 'draft' ? gtDraftHTML() : gtRunSheetHTML();
             } else if (kind === 'activity') {
                 body.innerHTML = '<div id="driveGalleryRoot"></div>';
                 window.__driveStack = [];
@@ -2111,7 +2113,7 @@
                     ${profile ? `<button type="button" onclick="showMypageEditForm();document.getElementById('mypageEditForm')?.scrollIntoView({block:'center'})"><span class="ic">📞</span>연락처<span class="r">${escapeHtml(contact || '미입력')}</span></button>` : ''}
                     ${myTeams.length ? `<button type="button" onclick="setMemberTab('teams')"><span class="ic">🎸</span>소속 팀<span class="r">${escapeHtml(myTeams.map(t => t.name).join(', '))}</span></button>` : ''}
                     <button type="button" onclick="gtMypageSub('docs')"><span class="ic">📖</span>운영안내<span class="r">${(state.docs || []).length ? `${(state.docs || []).length}개 문서` : ''}</span></button>
-                    ${gtActRowHTML()}
+                    ${gtActRowHTML()}${gtOpsRowsHTML()}
                     <button type="button" onclick="gtMypageSub('activity')"><span class="ic">📷</span>활동 앨범<span class="r"></span></button>
                     ${isAdminUser() ? `<button type="button" onclick="setGatheOTab('admin')"><span class="ic">🛠️</span>관리자<span class="r">${pendingAdmin ? `예약 승인 대기 ${pendingAdmin}` : ''}</span></button>` : ''}
                 </div>
