@@ -43,7 +43,7 @@ const PERF_INSERT_COLS = ['name', 'phone', 'purpose', 'how_found', 'date', 'star
 
 // 백업 내려받기 대상(운영 총괄 전용) — 로그인 세션·시도 기록·오류 기록처럼 복구에 쓸모없는 표는 뺀다. 사진 파일(Storage)은 포함되지 않는다.
 export const BACKUP_TABLES = ['profiles', 'reservations', 'time_blocks', 'performance_bookings', 'comments', 'notices', 'documents', 'teams',
-    'schedules', 'schedule_attendees', 'schedule_guests', 'polls', 'poll_votes', 'app_settings',
+    'schedules', 'schedule_attendees', 'schedule_guests', 'polls', 'poll_votes', 'app_settings', 'activity_terms', 'activity_members',
     'community_meetings', 'community_applications', 'community_visits',
     'band_members', 'band_comments', 'band_notices', 'band_payments', 'band_rent_reminders', 'band_slot_defs', 'band_slot_claims', 'band_skips', 'band_tickets', 'band_pins', 'band_sms_log',
     'events', 'event_hosts', 'event_host_profiles', 'event_host_members', 'event_host_invites', 'event_co_teams', 'event_co_invites', 'event_tickets', 'event_ticket_seats', 'event_ticket_transfers',
@@ -158,6 +158,121 @@ export function makeActor({ kid = null, sb = null, profile = null } = {}) {
         bandOk: approved && band, bandAdmin: approved && band && isAdminLogin(p),
         ownFilter: kid ? `kakao_id=eq.${enc(kid)}` : (sb ? `id=eq.${sb.id}` : null),
     };
+}
+// ── 활동 구분 · 반기 조사(2026-12-30, 마이그레이션 20261230_activity_survey.sql) ──
+//   멤버가 적는 「희망」(answer)과 운영진이 정하는 「확정 배치」(category·session·sub)를 따로 둔다 — 조사 답과 최종 표가 다른 사람이 있다.
+//   act_state(멤버: 조사·내 줄·(확정됐으면) 배치표 / 세션장 이상: 전원의 답까지) · act_answer(멤버, 조사가 열려 있을 때) · act_sub(본인: 자유↔휴식)
+//   act_place(세션장 이상: 배치) · act_term_save(운영 총괄: 조사 열기·고치기·마감) · act_confirm(운영 총괄: 확정 = 멤버 전체 공개)
+export const ACT_SESSIONS = ['보컬', '기타', '베이스', '키보드', '드럼'];
+const ACT_CATS = ['regular', 'free', 'beginner'];
+const ACT_NO_TABLE_MSG = '활동 조사 표가 없습니다 — Supabase SQL Editor 에서 20261230_activity_survey.sql 을 실행해주세요.';
+export function actCleanAnswer(a) {
+    a = a && typeof a === 'object' ? a : {};
+    const txt = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+    const out = { active: a.active === true };
+    if (out.active) {
+        out.beginner = a.beginner === true;
+        if (out.beginner) out.graduate = a.graduate === true;
+        out.change = a.change === true;
+        if (out.change) { out.want_session = ACT_SESSIONS.includes(a.want_session) ? a.want_session : ''; out.to_beginner = a.to_beginner === true; }
+        if (!out.beginner || out.graduate) out.kind = a.kind === 'free' ? 'free' : 'regular';
+    } else {
+        out.reason = txt(a.reason, 200);
+        out.back = ['yes', 'maybe', 'no'].includes(a.back) ? a.back : 'maybe';
+    }
+    out.note = txt(a.note, 300);
+    return out;
+}
+async function activityAction(env, action, body, actors) {
+    const me = actors.find(x => x.member || x.sup);
+    if (!me) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: '승인된 멤버만 이용할 수 있습니다.' }];
+    const mgr = actors.find(x => x.mgr), sup = actors.find(x => x.sup);
+    const pid = (actors.find(x => x.member && x.p) || me).p ? String((actors.find(x => x.member && x.p) || me).p.id) : null;
+    const tid = body.term_id == null || body.term_id === '' ? null : String(body.term_id);
+    if (tid && !/^\d{4}-[12]$/.test(tid)) return [400, { ok: false, error: 'bad_request' }];
+    const noTable = async (r) => { const t = await r.text().catch(() => ''); return r.status === 404 || /activity_|PGRST205|42P01/.test(t); };
+    const loadTerm = async () => {
+        const r = await sbFetch(env, `activity_terms?select=*&${tid ? `id=eq.${tid}&` : ''}order=created_at.desc&limit=1`);
+        if (!r.ok) return { missing: true };
+        return { term: ((await r.json().catch(() => [])) || [])[0] || null };
+    };
+    const fail = (msg) => [500, { ok: false, error: 'save_failed', message: msg || '저장하지 못했습니다. 잠시 후 다시 시도해주세요.' }];
+
+    if (action === 'act_term_save') {
+        if (!sup) return [403, { ok: false, error: 'forbidden', message: NEED_ROLE }];
+        const id = String(body.id || '');
+        const title = String(body.title || '').trim().slice(0, 40);
+        if (!/^\d{4}-[12]$/.test(id) || !title) return [400, { ok: false, error: 'bad_request', message: '반기와 제목을 확인해주세요.' }];
+        const closes = body.closes_on ? String(body.closes_on) : null;
+        if (closes && !/^\d{4}-\d{2}-\d{2}$/.test(closes)) return [400, { ok: false, error: 'bad_request', message: '마감일을 확인해주세요.' }];
+        const n = (v, d) => { const x = Math.floor(Number(v)); return Number.isFinite(x) && x >= 0 && x <= 12 ? x : d; };
+        const tm = body.teams && typeof body.teams === 'object' ? body.teams : {};
+        const row = { id, title, closes_on: closes, teams: { regular: n(tm.regular, 4), beginner: n(tm.beginner, 2) } };
+        if (['open', 'closed'].includes(body.status)) row.status = body.status;
+        const w = await sbFetch(env, 'activity_terms?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify([row]) });
+        if (!w.ok) { if (await noTable(w)) return [409, { ok: false, error: 'no_table', message: ACT_NO_TABLE_MSG }]; return fail(); }
+        return [200, { ok: true, term: ((await w.json().catch(() => [])) || [])[0] || row }];
+    }
+
+    const { term, missing } = await loadTerm();
+    if (missing) return action === 'act_state' ? [200, { ok: true, missing: true, term: null }] : [409, { ok: false, error: 'no_table', message: '아직 준비 중인 기능입니다. 운영진에게 문의해주세요.' }];
+    if (action === 'act_state') {
+        if (!term) return [200, { ok: true, term: null, sup: !!sup, mgr: !!mgr }];
+        const pub = term.status === 'confirmed';
+        let board = [], mine = null;
+        if (mgr || pub) {
+            const r = await sbFetch(env, `activity_members?select=${mgr ? '*' : 'profile_id,category,session,sub'}&term_id=eq.${term.id}${mgr ? '' : '&category=not.is.null'}&limit=2000`);
+            board = r.ok ? ((await r.json().catch(() => [])) || []) : [];
+        }
+        if (pid) {
+            if (mgr) mine = board.find(x => String(x.profile_id) === pid) || null;
+            else { const r = await sbFetch(env, `activity_members?select=*&term_id=eq.${term.id}&profile_id=eq.${enc(pid)}&limit=1`); mine = r.ok ? (((await r.json().catch(() => [])) || [])[0] || null) : null; }
+        }
+        return [200, { ok: true, term, mine, board, mgr: !!mgr, sup: !!sup }];
+    }
+    if (!term) return [404, { ok: false, error: 'no_term', message: '진행 중인 조사가 없습니다.' }];
+
+    if (action === 'act_answer') {
+        if (!pid) return [403, { ok: false, error: 'forbidden', message: '멤버 프로필이 필요합니다.' }];
+        if (term.status !== 'open' || (term.closes_on && kstToday() > String(term.closes_on))) return [409, { ok: false, error: 'closed', message: '조사가 마감됐습니다. 변경은 세션장에게 말씀해주세요.' }];
+        const row = { term_id: term.id, profile_id: pid, answer: actCleanAnswer(body.answer), answered_at: new Date().toISOString() };
+        const w = await sbFetch(env, 'activity_members?on_conflict=term_id,profile_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([row]) });
+        if (!w.ok) return fail();
+        return [200, { ok: true, answer: row.answer }];
+    }
+    if (action === 'act_sub') {
+        if (!pid || !['free', 'rest'].includes(body.sub)) return [400, { ok: false, error: 'bad_request' }];
+        const w = await sbFetch(env, `activity_members?term_id=eq.${term.id}&profile_id=eq.${enc(pid)}&category=eq.free`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ sub: body.sub }) });
+        const rows = w.ok ? ((await w.json().catch(() => [])) || []) : [];
+        if (!rows.length) return [409, { ok: false, error: 'not_free', message: '자유·휴식 구분인 멤버만 직접 바꿀 수 있어요. 세션장에게 말씀해주세요.' }];
+        return [200, { ok: true, sub: body.sub }];
+    }
+    if (action === 'act_place') {
+        if (!mgr) return [403, { ok: false, error: 'forbidden', message: NEED_ROLE }];
+        const items = Array.isArray(body.items) ? body.items : [];
+        if (!items.length || items.length > 300) return [400, { ok: false, error: 'bad_request' }];
+        const now = new Date().toISOString(), rows = [];
+        for (const it of items) {
+            const id = String((it && it.profile_id) || '');
+            if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return [400, { ok: false, error: 'bad_request' }];
+            const cat = it.category == null || it.category === '' ? null : String(it.category);
+            if (cat && !ACT_CATS.includes(cat)) return [400, { ok: false, error: 'bad_request' }];
+            const ses = ACT_SESSIONS.includes(it.session) ? it.session : null;
+            if (cat && !ses) return [400, { ok: false, error: 'bad_request', message: '세션을 골라주세요.' }];
+            rows.push({ term_id: term.id, profile_id: id, category: cat, session: cat ? ses : null, sub: cat === 'free' ? (it.sub === 'rest' ? 'rest' : 'free') : null, placed_at: cat ? now : null });
+        }
+        const w = await sbFetch(env, 'activity_members?on_conflict=term_id,profile_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+        if (!w.ok) return fail();
+        return [200, { ok: true, placed: rows.length }];
+    }
+    if (action === 'act_confirm') {
+        if (!sup) return [403, { ok: false, error: 'forbidden', message: NEED_ROLE }];
+        const on = body.confirmed !== false;
+        const w = await sbFetch(env, `activity_terms?id=eq.${term.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: on ? 'confirmed' : 'closed', confirmed_at: on ? new Date().toISOString() : null }) });
+        if (!w.ok) return fail();
+        return [200, { ok: true, status: on ? 'confirmed' : 'closed' }];
+    }
+    return [400, { ok: false, error: 'unknown_action' }];
 }
 // 이 프로필 id 로 이메일 로그인 계정(Supabase Auth)이 있는가 — 확인하지 못하면 「있다」로 본다(안전한 쪽)
 async function hasAuthUser(env, id) {
@@ -888,6 +1003,7 @@ export async function handle(env, body, meta = {}) {
         }
         return [200, { ok: true, refund }];
     }
+    if (action.startsWith('act_')) return activityAction(env, action, body, actors);
     if (action === 'space_info' || action === 'space_info_save') {
         const okRead = actors.some(x => x.member || x.sup);
         if (!okRead) return [actors.some(x => x.uid) ? 403 : 401, { ok: false, error: 'forbidden', message: '승인된 멤버만 볼 수 있습니다.' }];

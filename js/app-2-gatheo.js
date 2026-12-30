@@ -2399,7 +2399,7 @@
                     <div class="mlist-head">
                         ${gaAvatar(m.name, { url: m.avatar_url })}
                         <div class="mlist-body">
-                            <div class="mlist-name-row"><span class="mlist-name">${memberDisplayName(m)}</span>${roleTag}</div>
+                            <div class="mlist-name-row"><span class="mlist-name">${memberDisplayName(m)}</span>${roleTag}${gtActChip(m)}</div>
                             ${subLine}
                             ${adminMeta}
                         </div>
@@ -2480,6 +2480,7 @@
                 ...(canPostNotice() ? [{ key: 'notice', label: '📢 공지' }] : []),
                 ...(isSuper() ? [{ key: 'blocks', label: '🚫 시간차단' }, { key: 'bgm', label: '🎵 BGM' }] : []),
                 ...(canApproveRes() ? [{ key: 'docs', label: '📖 문서관리' }, { key: 'push', label: '🔔 알림설정' }] : []),
+                { key: 'activity', label: '📋 활동 조사' }, // 배치는 세션장 이상, 조사 열기·확정은 운영 총괄(2026-12-30)
                 ...(isSuper() ? [{ key: 'perfbooking', label: '🎭 공간대관' }] : []), // 대관 신청엔 연락처 등 외부인 개인정보 포함 — 운영 총괄 전용
                 ...(isSuper() ? [{ key: 'ops', label: '🛠️ 운영 도구' }] : []) // 브라우저 오류 기록 · 백업 내려받기(2026-11-10)
             ];
@@ -2509,6 +2510,8 @@
                 renderAdminDocsSection(content);
             } else if (state.adminTab === 'perfbooking') {
                 await renderPerfAdminTab(content);
+            } else if (state.adminTab === 'activity') {
+                await renderAdminActivitySection(content);
             } else if (state.adminTab === 'ops') {
                 await renderAdminOpsSection(content);
             } else {

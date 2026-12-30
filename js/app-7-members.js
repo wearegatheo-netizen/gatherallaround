@@ -2062,3 +2062,323 @@
             try { localStorage.setItem('gaa_theme', next); } catch (e) {}
             applyTheme(next);
         }
+
+        // ═══════════ 활동 구분 · 반기 조사(2026-12-30) ═══════════
+        //   멤버가 적는 「희망」(answer)과 운영진이 정하는 「확정 배치」(category·session·sub)는 따로 — 서버 /gatheo-api act_*.
+        //   state.activity = { term, mine, board[], mgr, sup, missing } — 배치표(board)는 확정된 뒤에만 멤버에게 내려온다(세션장 이상은 항상).
+        const ACT_CATS = [['regular', '정기'], ['free', '자유·휴식'], ['beginner', '비기너']];
+        const ACT_PER_TEAM = { '보컬': 1, '기타': 2, '베이스': 1, '키보드': 1, '드럼': 1 };
+        function actLabel(row) {
+            if (!row || !row.category) return '';
+            return row.category === 'free' ? (row.sub === 'rest' ? '휴식' : '자유') : (row.category === 'regular' ? '정기' : '비기너');
+        }
+        function actAnswerText(a) {
+            if (!a) return '미응답';
+            if (!a.active) return '비활동 · 복귀 ' + ({ yes: '예정', maybe: '미정', no: '안 함' }[a.back] || '미정');
+            const out = [];
+            if (a.beginner) out.push(a.graduate ? '비기너 졸업' : '비기너 유지');
+            if (a.kind) out.push(a.kind === 'free' ? '자유만' : '정기 희망');
+            if (a.change) out.push('세션 변경 희망' + (a.want_session ? ' → ' + a.want_session : '') + (a.to_beginner ? ' · 비기너 합류' : ''));
+            return out.join(' · ') || '활동';
+        }
+        // 응답대로라면 어디에 놓일지(운영진의 「응답대로 채우기」가 쓴다 — 세션 변경 희망자는 사람이 보고 정하도록 채우지 않는다)
+        function actSuggest(m, a) {
+            const ses = _teamSessionOf(m);
+            if (!a || !TEAM_SESSIONS.includes(ses)) return null;
+            if (!a.active) return { category: 'free', sub: 'rest', session: ses };
+            if (a.change) return null;
+            if (a.beginner && !a.graduate) return { category: 'beginner', session: ses };
+            if (a.kind === 'free') return { category: 'free', sub: 'free', session: ses };
+            return { category: 'regular', session: ses };
+        }
+        function actOpen(t) { return !!t && t.status === 'open' && !(t.closes_on && new Date().toLocaleDateString('en-CA') > String(t.closes_on)); }
+        function actStatusChip(t) {
+            if (!t) return '';
+            if (t.status === 'confirmed') return '<span class="status-badge sm status-approved">확정</span>';
+            if (actOpen(t)) return `<span class="status-badge sm status-info">조사 중${t.closes_on ? ' · ~' + (+String(t.closes_on).slice(5, 7)) + '/' + (+String(t.closes_on).slice(8, 10)) : ''}</span>`;
+            return '<span class="status-badge sm status-neutral">조사 마감 · 배치 중</span>';
+        }
+        async function gtActLoad() {
+            const who = state.user && state.user.kakaoId;
+            if (!who) return null;
+            let out = null;
+            try { out = await _gwAction('act_state'); } catch (e) { console.warn('act_state 실패:', e); }
+            if (!state.user || state.user.kakaoId !== who) return null; // 그사이 로그아웃·계정 전환
+            state.activity = out && out.ok ? out : null;
+            return state.activity;
+        }
+        function gtActRowOf(profileId) {
+            const a = state.activity;
+            if (!a || !a.term || !Array.isArray(a.board)) return null;
+            return a.board.find(r => String(r.profile_id) === String(profileId)) || null;
+        }
+        // 멤버 목록의 구분 칩 — 확정된 뒤에만
+        function gtActChip(m) {
+            const a = state.activity;
+            if (!a || !a.term || a.term.status !== 'confirmed') return '';
+            const r = gtActRowOf(m.id); const l = actLabel(r);
+            if (!l) return '';
+            const cls = r.category === 'regular' ? 'status-info' : (r.category === 'beginner' ? 'status-pending' : 'status-neutral');
+            return ` <span class="status-badge sm ${cls} act-mchip">${l}</span>`;
+        }
+        // 마이 목록 줄
+        function gtActRowHTML() {
+            const a = state.activity;
+            if (!a || !a.term) return '';
+            const mine = a.mine || null;
+            const placed = a.term.status === 'confirmed' ? actLabel(mine) : '';
+            const r = placed ? `${placed}${mine.session ? ' · ' + mine.session : ''}` : (mine && mine.answer ? (actOpen(a.term) ? '응답 완료' : '배치 중') : (actOpen(a.term) ? '조사 응답하기' : '미응답'));
+            return `<button type="button" id="gtActRow" onclick="gtMypageSub('act')"><span class="ic">📋</span>활동 구분<span class="r">${escapeHtml(a.term.title)} · ${escapeHtml(r)}</span></button>`;
+        }
+        // 접속했을 때 한 번(브라우저를 연 동안) — 조사가 열려 있고 아직 응답하지 않은 멤버에게
+        function gtActPromptOnce() {
+            const who = state.user && state.user.kakaoId;
+            gtActLoad().then(a => {
+                if (!a || !a.term || !actOpen(a.term) || (a.mine && a.mine.answer)) return;
+                try { if (sessionStorage.getItem('gaa_act_prompt') === a.term.id) return; } catch (_) {}
+                setTimeout(() => {
+                    const main = document.getElementById('main-content');
+                    if (!state.user || state.user.kakaoId !== who || !main || main.classList.contains('hidden')) return;
+                    if (document.getElementById('gtSheet') || document.querySelector('.modal-overlay:not(.hidden)')) return; // 다른 창이 떠 있으면 다음 접속 때
+                    try { sessionStorage.setItem('gaa_act_prompt', a.term.id); } catch (_) {}
+                    gtActSheet();
+                }, 3200);
+            }).catch(() => {});
+        }
+        function _actRadio(name, opts, cur) {
+            return `<div class="act-opts">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"${String(cur) === String(v) ? ' checked' : ''} onchange="gtActFormSync()"><span>${l}</span></label>`).join('')}</div>`;
+        }
+        function gtActSheet() {
+            const a = state.activity; if (!a || !a.term) return;
+            if (!actOpen(a.term)) { showToast('조사가 마감됐어요. 변경은 세션장에게 말씀해주세요.'); return; }
+            const v = (a.mine && a.mine.answer) || {};
+            const has = !!(a.mine && a.mine.answer);
+            const yn = [['y', '예'], ['n', '아니오']];
+            const b = (x) => has && x != null ? (x ? 'y' : 'n') : '';
+            const me = _gtMe(); const ses = me ? _teamSessionOf(me) : '';
+            gtSheetOpen(`📋 ${a.term.title} 활동 조사`, `<div id="gtActForm" class="act-form">
+                <p class="act-lead">${escapeHtml((state.user && state.user.name) || '')}${TEAM_SESSIONS.includes(ses) ? ' · ' + ses : ''} — 다음 반기 팀 구성을 위해 모든 멤버가 응답해 주세요.${a.term.closes_on ? ` (~${+String(a.term.closes_on).slice(5, 7)}/${+String(a.term.closes_on).slice(8, 10)})` : ''}</p>
+                <div class="act-q"><b>${escapeHtml(a.term.title)}에 활동하시나요?</b><small>세션 모임 등 부분 참여 포함</small>${_actRadio('actActive', yn, b(v.active))}</div>
+                <div class="act-q" data-if="active"><b>지금 비기너팀 소속인가요?</b>${_actRadio('actBeg', yn, b(v.beginner))}</div>
+                <div class="act-q" data-if="beg"><b>비기너를 졸업할 의향이 있나요?</b>${_actRadio('actGrad', yn, b(v.graduate))}</div>
+                <div class="act-q" data-if="nobeg"><b>다른 세션으로 옮기거나 비기너로 합류할 의사가 있나요?</b>${_actRadio('actChange', yn, b(v.change))}</div>
+                <div class="act-q" data-if="change"><b>희망 세션</b><small>세션은 그대로 두고 비기너로만 옮기려면 비워 두세요</small>
+                    <select id="actWant" class="act-sel"><option value="">지금 세션 그대로</option>${TEAM_SESSIONS.map(s => `<option${v.want_session === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
+                    <label class="act-check"><input type="checkbox" id="actToBeg"${v.to_beginner ? ' checked' : ''}><span>비기너팀으로 옮길 의향이 있어요</span></label></div>
+                <div class="act-q" data-if="kind"><b>어떤 유형으로 참여하시나요?</b>${_actRadio('actKind', [['regular', '정기팀 <em>여건이 되면 자유합주 병행</em>'], ['free', '자유합주만 <em>정기 공연 참여 제한</em>']], has ? (v.kind || '') : '')}</div>
+                <div class="act-q" data-if="inactive"><b>쉬는 이유 <i>선택</i></b><small>세션장 이상 운영진만 봅니다</small><textarea id="actReason" class="act-ta" maxlength="200" rows="2">${escapeHtml(v.reason || '')}</textarea></div>
+                <div class="act-q" data-if="inactive"><b>다음 반기에 복귀할 의향이 있나요?</b>${_actRadio('actBack', [['yes', '예'], ['maybe', '미정'], ['no', '아니오']], has && !v.active ? (v.back || '') : '')}</div>
+                <div class="act-q"><b>요청·건의 <i>선택</i></b><textarea id="actNote" class="act-ta" maxlength="300" rows="2">${escapeHtml(v.note || '')}</textarea></div>
+                <div id="gtActResult" style="font-size:0.88rem;text-align:center;min-height:22px;padding:2px 0"></div>
+                <button type="button" class="gaa-btn gaa-btn-primary gaa-btn-block" id="gtActSubmit" onclick="gtActSubmit(this)">${has ? '응답 수정' : '응답 제출'}</button></div>`);
+            gtActFormSync();
+        }
+        function _actVal(name) { const el = document.querySelector(`#gtActForm input[name="${name}"]:checked`); return el ? el.value : ''; }
+        function gtActFormSync() {
+            const f = document.getElementById('gtActForm'); if (!f) return;
+            const act = _actVal('actActive'), beg = _actVal('actBeg'), grad = _actVal('actGrad'), chg = _actVal('actChange');
+            const on = { active: act === 'y', beg: act === 'y' && beg === 'y', nobeg: act === 'y' && beg === 'n', change: act === 'y' && beg === 'n' && chg === 'y',
+                kind: act === 'y' && (beg === 'n' || (beg === 'y' && grad === 'y')), inactive: act === 'n' };
+            f.querySelectorAll('[data-if]').forEach(el => { el.hidden = !on[el.dataset.if]; });
+            const r = document.getElementById('gtActResult'); if (r) r.textContent = '';
+        }
+        async function gtActSubmit(btn) {
+            const res = document.getElementById('gtActResult');
+            const showErr = (msg) => { if (res) { res.textContent = msg; res.style.color = '#e74c3c'; } };
+            if (btn && btn.disabled) return;
+            const act = _actVal('actActive'), beg = _actVal('actBeg'), grad = _actVal('actGrad'), chg = _actVal('actChange'), kind = _actVal('actKind'), back = _actVal('actBack');
+            if (!act) return showErr('활동 여부를 골라주세요.');
+            const ans = { active: act === 'y', note: (document.getElementById('actNote') || {}).value || '' };
+            if (ans.active) {
+                if (!beg) return showErr('비기너팀 소속 여부를 골라주세요.');
+                ans.beginner = beg === 'y';
+                if (ans.beginner) { if (!grad) return showErr('비기너 졸업 의향을 골라주세요.'); ans.graduate = grad === 'y'; }
+                else { if (!chg) return showErr('세션 변경·비기너 합류 의사를 골라주세요.'); ans.change = chg === 'y'; }
+                if (ans.change) { ans.want_session = (document.getElementById('actWant') || {}).value || ''; ans.to_beginner = !!(document.getElementById('actToBeg') || {}).checked;
+                    if (!ans.want_session && !ans.to_beginner) return showErr('희망 세션을 고르거나 비기너 합류에 체크해주세요.'); }
+                if (!ans.beginner || ans.graduate) { if (!kind) return showErr('참여 유형을 골라주세요.'); ans.kind = kind; }
+            } else {
+                if (!back) return showErr('복귀 의향을 골라주세요.');
+                ans.back = back; ans.reason = (document.getElementById('actReason') || {}).value || '';
+            }
+            btn.disabled = true;
+            let out = null;
+            try { out = await _gwAction('act_answer', { term_id: state.activity.term.id, answer: ans }, { interactive: true }); } catch (e) { console.error('act_answer 실패:', e); }
+            btn.disabled = false;
+            if (!out || !out.ok) return showErr((out && out.message) || '저장하지 못했습니다. 잠시 후 다시 시도해주세요.');
+            gtSheetClose(); showToast('응답이 저장됐어요. 고맙습니다!');
+            await gtActLoad();
+            if (state.gatheoTab === 'mypage') { if (state.mypageSub === 'act') renderMypageSubView(); else renderMypagePanel(); }
+        }
+        async function gtActSetSub(sub) {
+            const a = state.activity; if (!a || !a.term) return;
+            let out = null;
+            try { out = await _gwAction('act_sub', { term_id: a.term.id, sub }, { interactive: true }); } catch (e) { console.error('act_sub 실패:', e); }
+            if (!out || !out.ok) { showToast((out && out.message) || '바꾸지 못했습니다. 잠시 후 다시 시도해주세요.', 4000); return; }
+            showToast(sub === 'rest' ? '휴식으로 바꿨어요.' : '자유합주로 바꿨어요.');
+            await gtActLoad(); renderMypageSubView();
+        }
+        // 세션 × 구분 배치표 — 멤버 공개용과 운영진용(이름을 눌러 옮기기) 공용
+        function gtActBoardHTML(opts = {}) {
+            const a = state.activity; if (!a || !a.term) return '';
+            const byId = {}; (state.cachedMembers || []).forEach(m => { byId[String(m.id)] = m; });
+            const teams = a.term.teams || {};
+            const myId = a.mine ? String(a.mine.profile_id) : '';
+            const cell = (ses, cat) => (a.board || []).filter(r => r.category === cat && r.session === ses && byId[String(r.profile_id)])
+                .sort((x, y) => ((x.sub === 'rest') - (y.sub === 'rest')) || String(byId[x.profile_id].name).localeCompare(String(byId[y.profile_id].name), 'ko'));
+            const chip = (r) => { const m = byId[String(r.profile_id)]; const cls = 'act-chip' + (r.sub === 'rest' ? ' rest' : '') + (String(r.profile_id) === myId ? ' me' : '');
+                return opts.admin ? `<button type="button" class="${cls}" onclick="gtActMoveSheet('${r.profile_id}')">${escapeHtml(m.name)}</button>` : `<span class="${cls}">${escapeHtml(m.name)}</span>`; };
+            const head = ACT_CATS.map(([k, l]) => `<div class="act-h">${l}${k !== 'free' && teams[k] ? `<small>${teams[k]}팀</small>` : ''}</div>`).join('');
+            const rows = TEAM_SESSIONS.map(ses => `<div class="act-s">${ses}</div>` + ACT_CATS.map(([k]) => {
+                const list = cell(ses, k); const quota = k !== 'free' && teams[k] ? teams[k] * ACT_PER_TEAM[ses] : 0;
+                return `<div class="act-c">${quota ? `<span class="act-n${list.length > quota ? ' over' : ''}">${list.length}/${quota}</span>` : (list.length ? `<span class="act-n">${list.length}</span>` : '')}${list.map(chip).join('') || '<span class="act-none">—</span>'}</div>`;
+            }).join('')).join('');
+            return `<div class="act-board" id="gtActBoard"><div class="act-h"></div>${head}${rows}</div><p class="act-legend">흐린 이름 = 휴식${opts.admin ? ' · 이름을 누르면 옮길 수 있어요' : ''}</p>`;
+        }
+        // 마이 › 활동 구분
+        function gtActMyHTML() {
+            const a = state.activity;
+            if (!a || !a.term) return '<div class="gt-card" style="margin-top:0;font-size:0.9rem;color:var(--wds-gray-600)">진행 중인 활동 조사가 없습니다.</div>';
+            const t = a.term, mine = a.mine || null, open = actOpen(t), conf = t.status === 'confirmed';
+            const placed = conf ? actLabel(mine) : '';
+            return `<div class="gt-card" style="margin-top:0" id="gtActMy">
+                    <div class="act-my-head"><b>${escapeHtml(t.title)}</b>${actStatusChip(t)}</div>
+                    <div class="act-kv"><span>내 응답</span><b>${escapeHtml(actAnswerText(mine && mine.answer))}</b></div>
+                    <div class="act-kv"><span>확정 구분</span><b>${placed ? `${placed} · ${escapeHtml(mine.session || '')}` : (conf ? '배치되지 않았어요 — 세션장에게 문의' : '아직 확정 전이에요')}</b></div>
+                    ${conf && mine && mine.category === 'free' ? `<div class="act-kv"><span>자유·휴식</span><div class="gt-att-seg" style="margin:0"><button type="button" class="${mine.sub !== 'rest' ? 'on' : ''}" onclick="gtActSetSub('free')">자유합주</button><button type="button" class="${mine.sub === 'rest' ? 'on' : ''}" onclick="gtActSetSub('rest')">휴식</button></div></div>` : ''}
+                    ${open ? `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" style="margin-top:12px" onclick="gtActSheet()">${mine && mine.answer ? '응답 수정' : '조사 응답하기'}</button>` : ''}
+                    <p class="act-note">${conf ? '자유합주 ↔ 휴식은 여기서 직접 바꿀 수 있어요. 정기·비기너가 걸린 변경은 세션장에게 말씀해주세요.' : (open ? '응답은 마감 전까지 고칠 수 있어요. 최종 구분은 운영진이 정해 공개합니다.' : '조사가 마감됐어요. 운영진이 배치를 정하면 여기에 공개됩니다.')}</p>
+                </div>
+                ${conf ? `<div class="gt-card"><div class="act-my-head"><b>확정 배치표</b></div>${gtActBoardHTML()}</div>` : ''}`;
+        }
+
+        // ── 운영진: 관리자 › 「📋 활동 조사」 ──
+        function _actTargets() { return (state.cachedMembers || []).filter(m => m.status === 'approved' && !isHiddenMember(m)); }
+        async function renderAdminActivitySection(container) {
+            container.innerHTML = '<p style="text-align:center;padding:30px 0;color:var(--wds-gray-500);font-size:0.9rem">불러오는 중…</p>';
+            const a = await gtActLoad();
+            if (state.adminTab !== 'activity' || !container.isConnected) return;
+            if (!a) { container.innerHTML = '<div class="gt-card">활동 조사를 불러오지 못했습니다. 잠시 후 다시 열어주세요.</div>'; return; }
+            if (a.missing) { container.innerHTML = '<div class="gt-card" style="font-size:0.9rem;line-height:1.6">활동 조사 표가 아직 없습니다.<br>운영 총괄이 Supabase SQL Editor 에서 <code>20261230_activity_survey.sql</code> 을 실행하면 여기에 조사 화면이 나옵니다.</div>'; return; }
+            const t = a.term, sup = isSuper();
+            const now = new Date(), y = now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0), half = now.getMonth() >= 6 ? 1 : 2;
+            const nid = t ? null : `${y}-${half}`;
+            const termForm = (cur) => `<div class="act-term-form" id="actTermForm">
+                    <label>반기<select id="actTermId" class="act-sel" ${cur ? 'disabled' : ''}>${(cur ? [cur.id] : [nid, `${half === 1 ? y : y + 1}-${half === 1 ? 2 : 1}`]).map(id => `<option value="${id}">${id.slice(0, 4)} ${id.endsWith('1') ? '상반기' : '하반기'}</option>`).join('')}</select></label>
+                    <label>제목<input type="text" id="actTermTitle" class="act-in" maxlength="40" value="${escapeHtml(cur ? cur.title : `${String(nid).slice(0, 4)} ${String(nid).endsWith('1') ? '상반기' : '하반기'}`)}"></label>
+                    <label>응답 마감일<input type="date" id="actTermClose" class="act-in" value="${cur && cur.closes_on ? cur.closes_on : ''}"></label>
+                    <label>정기 팀 수<input type="number" id="actTermReg" class="act-in" min="0" max="12" value="${cur && cur.teams ? cur.teams.regular : 4}"></label>
+                    <label>비기너 팀 수<input type="number" id="actTermBeg" class="act-in" min="0" max="12" value="${cur && cur.teams ? cur.teams.beginner : 2}"></label>
+                    <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" onclick="gtActTermSave(this${cur ? '' : ", 'open'"})">${cur ? '설정 저장' : '조사 열기'}</button>
+                </div>`;
+            if (!t) { container.innerHTML = `<div class="gt-card"><div class="act-my-head"><b>활동 조사</b></div>${sup ? `<p class="act-note" style="margin:0 0 10px">아직 연 조사가 없습니다. 조사를 열면 멤버가 접속할 때 응답 창이 뜹니다.</p>${termForm(null)}` : '<p class="act-note">아직 연 조사가 없습니다. 운영 총괄이 열 수 있어요.</p>'}<div id="actAdminResult" class="act-res"></div></div>`; return; }
+            const targets = _actTargets();
+            const rowOf = {}; (a.board || []).forEach(r => { rowOf[String(r.profile_id)] = r; });
+            const answered = targets.filter(m => rowOf[m.id] && rowOf[m.id].answer), placed = targets.filter(m => rowOf[m.id] && rowOf[m.id].category);
+            const noAns = targets.filter(m => !(rowOf[m.id] && rowOf[m.id].answer));
+            const need = targets.filter(m => { const r = rowOf[m.id]; return r && r.answer && (!r.category || (r.answer.change && !r.placed_at)); }).filter(m => !rowOf[m.id].category);
+            const fillable = need.filter(m => actSuggest(m, rowOf[m.id].answer));
+            const unplacedNoAns = noAns.filter(m => !(rowOf[m.id] && rowOf[m.id].category));
+            const line = (m) => { const r = rowOf[m.id]; return `<div class="act-line"><div><b>${escapeHtml(m.name)}</b> <small>${escapeHtml(_teamSessionOf(m))}</small><div class="act-line-sub">${escapeHtml(actAnswerText(r && r.answer))}${r && r.answer && r.answer.reason ? ' — ' + escapeHtml(r.answer.reason) : ''}${r && r.answer && r.answer.note ? `<br>요청: ${escapeHtml(r.answer.note)}` : ''}</div></div><button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="gtActMoveSheet('${m.id}')">${r && r.category ? actLabel(r) : '배치'}</button></div>`; };
+            const conf = t.status === 'confirmed', open = actOpen(t);
+            container.innerHTML = `<div class="gt-card" id="actAdmin">
+                    <div class="act-my-head"><b>${escapeHtml(t.title)} 활동 조사</b>${actStatusChip(t)}</div>
+                    <div class="act-tiles"><div><b>${targets.length}</b><span>대상</span></div><div><b>${answered.length}</b><span>응답</span></div><div><b>${noAns.length}</b><span>미응답</span></div><div><b>${placed.length}</b><span>배치</span></div></div>
+                    ${sup ? `<details class="gt-edit-fold" id="actTermFold"><summary>조사 설정</summary>${termForm(t)}</details>
+                    <div class="act-acts">
+                        ${conf ? `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="gtActConfirm(false, this)">확정 취소(다시 비공개)</button>`
+                            : `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="gtActTermSave(this, '${t.status === 'open' ? 'closed' : 'open'}')">${t.status === 'open' ? '조사 마감' : '조사 다시 열기'}</button>
+                               <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" onclick="gtActConfirm(true, this)">확정 · 멤버에게 공개</button>`}
+                    </div>` : `<p class="act-note">${conf ? '확정되어 멤버 전체에게 공개 중입니다.' : '배치는 세션장도 할 수 있고, 확정·공개는 운영 총괄이 합니다.'}</p>`}
+                    <div id="actAdminResult" class="act-res"></div>
+                </div>
+                <div class="gt-card"><div class="act-my-head"><b>배치표</b>${fillable.length ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" id="actFillBtn" onclick="gtActFill(this)">응답대로 채우기 (${fillable.length}명)</button>` : ''}</div>${gtActBoardHTML({ admin: true })}</div>
+                <div class="gt-card"><div class="act-my-head"><b>협의 필요 ${need.length}명</b></div>
+                    <p class="act-note" style="margin-top:0">응답했지만 아직 배치하지 않은 멤버입니다. 세션 변경·비기너 합류 희망자는 자동으로 채우지 않아요.</p>
+                    ${need.map(line).join('') || '<p class="act-none-p">없습니다.</p>'}</div>
+                <div class="gt-card"><details class="gt-stat-zero"${noAns.length && noAns.length <= 12 ? ' open' : ''}><summary>미응답 ${noAns.length}명${unplacedNoAns.length !== noAns.length ? ` (그중 미배치 ${unplacedNoAns.length}명)` : ''}</summary>
+                    <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" style="margin:8px 0" onclick="gtActCopyNoAns()">이름 복사</button>
+                    ${noAns.map(line).join('') || '<p class="act-none-p">전원 응답했습니다.</p>'}</details></div>
+                <div class="gt-card"><details class="gt-stat-zero"><summary>응답 전체 ${answered.length}명</summary>${answered.map(line).join('')}</details></div>`;
+        }
+        function _actAdminMsg(msg, ok) { const r = document.getElementById('actAdminResult'); if (r) { r.textContent = msg; r.style.color = ok ? '#00b894' : '#e74c3c'; } else showToast(msg, 4000); }
+        async function gtActTermSave(btn, status) {
+            if (!isSuper() || (btn && btn.disabled)) return;
+            const g = (id) => (document.getElementById(id) || {}).value;
+            const payload = { id: g('actTermId'), title: (g('actTermTitle') || '').trim(), closes_on: g('actTermClose') || null, teams: { regular: g('actTermReg'), beginner: g('actTermBeg') } };
+            if (status) payload.status = status;
+            if (!payload.title) return _actAdminMsg('제목을 적어주세요.');
+            if (status === 'closed' && !confirm('조사를 마감할까요?\n마감하면 멤버는 응답을 고칠 수 없습니다. (다시 열 수 있어요)')) return;
+            btn.disabled = true;
+            let out = null;
+            try { out = await _gwAction('act_term_save', payload, { interactive: true }); } catch (e) { console.error('act_term_save 실패:', e); }
+            btn.disabled = false;
+            if (!out || !out.ok) return _actAdminMsg((out && out.message) || '저장하지 못했습니다.');
+            showToast(status === 'closed' ? '조사를 마감했습니다.' : (status === 'open' ? '조사를 열었습니다.' : '저장했습니다.'));
+            renderGatheOAdmin();
+        }
+        async function gtActConfirm(on, btn) {
+            if (!isSuper() || (btn && btn.disabled)) return;
+            if (!confirm(on ? '지금 배치표를 확정할까요?\n확정하면 멤버 전체가 배치표를 볼 수 있고, 멤버 목록에 구분이 표시됩니다.' : '확정을 취소할까요?\n배치표가 다시 멤버에게 보이지 않게 됩니다.')) return;
+            btn.disabled = true;
+            let out = null;
+            try { out = await _gwAction('act_confirm', { term_id: state.activity.term.id, confirmed: on }, { interactive: true }); } catch (e) { console.error('act_confirm 실패:', e); }
+            btn.disabled = false;
+            if (!out || !out.ok) return _actAdminMsg((out && out.message) || '처리하지 못했습니다.');
+            showToast(on ? '확정했습니다. 멤버에게 공개됩니다.' : '확정을 취소했습니다.');
+            renderGatheOAdmin();
+        }
+        async function _actPlace(items) {
+            let out = null;
+            try { out = await _gwAction('act_place', { term_id: state.activity.term.id, items }, { interactive: true }); } catch (e) { console.error('act_place 실패:', e); }
+            return out;
+        }
+        async function gtActFill(btn) {
+            const a = state.activity; if (!a || !a.term || (btn && btn.disabled)) return;
+            const rowOf = {}; (a.board || []).forEach(r => { rowOf[String(r.profile_id)] = r; });
+            const items = _actTargets().map(m => { const r = rowOf[m.id]; if (!r || !r.answer || r.category) return null; const s = actSuggest(m, r.answer); return s ? { profile_id: m.id, ...s } : null; }).filter(Boolean);
+            if (!items.length) return;
+            if (!confirm(`응답대로 ${items.length}명을 배치표에 채울까요?\n이미 배치한 멤버는 건드리지 않습니다.`)) return;
+            btn.disabled = true;
+            const out = await _actPlace(items);
+            btn.disabled = false;
+            if (!out || !out.ok) return _actAdminMsg((out && out.message) || '채우지 못했습니다.');
+            showToast(`${items.length}명을 채웠습니다.`);
+            renderGatheOAdmin();
+        }
+        function gtActMoveSheet(pid) {
+            const a = state.activity; if (!a || !a.term || !canApproveRes()) return;
+            const m = (state.cachedMembers || []).find(x => String(x.id) === String(pid)); if (!m) return;
+            const r = gtActRowOf(pid) || {};
+            const sug = actSuggest(m, r.answer) || {};
+            const curCat = r.category ? (r.category === 'free' ? (r.sub === 'rest' ? 'rest' : 'free') : r.category) : '';
+            const curSes = r.session || (r.answer && r.answer.want_session) || sug.session || (TEAM_SESSIONS.includes(_teamSessionOf(m)) ? _teamSessionOf(m) : '');
+            gtSheetOpen(`${m.name} 배치`, `<div class="act-form" id="actMove">
+                <p class="act-lead">프로필 세션 ${escapeHtml(_teamSessionOf(m))} · 응답: ${escapeHtml(actAnswerText(r.answer))}</p>
+                <div class="act-q"><b>구분</b>${`<div class="act-opts">${[['', '미배치'], ['regular', '정기'], ['free', '자유'], ['rest', '휴식'], ['beginner', '비기너']].map(([v, l]) => `<label><input type="radio" name="actMoveCat" value="${v}"${curCat === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>`}</div>
+                <div class="act-q"><b>세션</b><select id="actMoveSes" class="act-sel"><option value="">선택</option>${TEAM_SESSIONS.map(s => `<option${curSes === s ? ' selected' : ''}>${s}</option>`).join('')}</select></div>
+                <div id="actMoveResult" style="font-size:0.88rem;text-align:center;min-height:22px;padding:2px 0"></div>
+                <button type="button" class="gaa-btn gaa-btn-primary gaa-btn-block" onclick="gtActMoveSave('${m.id}', this)">저장</button></div>`);
+        }
+        async function gtActMoveSave(pid, btn) {
+            const res = document.getElementById('actMoveResult');
+            const showErr = (msg) => { if (res) { res.textContent = msg; res.style.color = '#e74c3c'; } };
+            if (btn && btn.disabled) return;
+            const el = document.querySelector('#actMove input[name="actMoveCat"]:checked'); const v = el ? el.value : '';
+            const ses = (document.getElementById('actMoveSes') || {}).value || '';
+            if (v && !ses) return showErr('세션을 골라주세요.');
+            const item = { profile_id: pid, category: v === 'rest' ? 'free' : (v || null), session: ses, sub: v === 'rest' ? 'rest' : 'free' };
+            btn.disabled = true;
+            const out = await _actPlace([item]);
+            btn.disabled = false;
+            if (!out || !out.ok) return showErr((out && out.message) || '저장하지 못했습니다.');
+            gtSheetClose(); showToast('저장했습니다.');
+            renderGatheOAdmin();
+        }
+        function gtActCopyNoAns() {
+            const a = state.activity; if (!a) return;
+            const done = new Set((a.board || []).filter(r => r.answer).map(r => String(r.profile_id)));
+            const names = _actTargets().filter(m => !done.has(String(m.id))).map(m => m.name).join(', ');
+            if (!names) return;
+            (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(names) : Promise.reject()).then(() => showToast('미응답 멤버 이름을 복사했어요.')).catch(() => gaaCopySheet(names, '미응답 멤버'));
+        }

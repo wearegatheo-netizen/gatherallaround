@@ -1,5 +1,5 @@
 // /gatheo-api 단위 테스트 — fetch 를 가짜로 바꿔 신원·규칙·PostgREST 변환을 검사한다.  node tests/gatheo-api-unit.mjs
-import { handle, signSession, verifySession, parseCalls, buildQuery, makeActor } from '../functions/gatheo-api.js';
+import { actCleanAnswer, handle, signSession, verifySession, parseCalls, buildQuery, makeActor } from '../functions/gatheo-api.js';
 
 const env = { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_ROLE_KEY: 'service-key' };
 let pass = 0, fail = 0;
@@ -611,6 +611,50 @@ const future = (d) => new Date(Date.now() + 9 * 3600e3 + d * 86400e3).toISOStrin
     [st, b] = await handle(senv, { action: 'perf_sms_test', kind: 'schedule', ...sup });
     ok('대관 문자 테스트: 예약 접수 → 바로 취소', b.ok && b.step === 'done' && sol.length === 2 && !!sol[0].body.scheduledDate && sol[1].method === 'DELETE' && sol[1].path === '/messages/v4/groups/GTEST1/schedule', [b, sol.map(x => x.path)]);
     P.sup.phone = keepPhone; canned = {}; globalThis.fetch = real;
+}
+// ── 4k. 활동 구분 · 반기 조사 ──
+{
+    let st, b;
+    const sup = { session: await sess('k-sup') }, mem = { session: await sess('k-member') }, mg = { session: await sess('k-mgr') };
+    const term = { id: '2027-1', title: '2027 상반기', status: 'open', closes_on: future(5), teams: { regular: 4, beginner: 2 } };
+    const rows = [{ term_id: '2027-1', profile_id: P.member.id, answer: { active: true }, category: 'regular', session: '기타', sub: null }, { term_id: '2027-1', profile_id: 'other', answer: { active: false, reason: '비밀' }, category: 'free', session: '드럼', sub: 'rest' }];
+    canned = { 'activity_terms?select': [term], 'activity_members?select': (path) => json(path.includes('profile_id=eq.') ? rows.filter(r => path.includes('profile_id=eq.' + r.profile_id)) : rows) };
+    log = []; [st, b] = await handle(env, { action: 'act_state' }); ok('활동 조사: 익명 401', st === 401 && !log.length);
+    [st, b] = await handle(env, { action: 'act_state', sb_token: 'jwt-band' }); ok('활동 조사: 합주팀 403', st === 403);
+    log = []; [st, b] = await handle(env, { action: 'act_state', ...mem });
+    ok('활동 조사: 멤버는 확정 전엔 내 줄만(배치표 없음)', st === 200 && b.term.id === '2027-1' && b.mine && b.mine.profile_id === P.member.id && b.board.length === 0 && !b.mgr && log.every(l => !/activity_members\?select=\*&term_id=eq\.2027-1&limit/.test(l.path)));
+    [st, b] = await handle(env, { action: 'act_state', ...mg });
+    ok('활동 조사: 세션장은 전원의 답까지', st === 200 && b.mgr && b.board.length === 2 && b.board[1].answer.reason === '비밀');
+    canned['activity_terms?select'] = [{ ...term, status: 'confirmed' }];
+    log = []; [st, b] = await handle(env, { action: 'act_state', ...mem });
+    ok('활동 조사: 확정되면 멤버도 배치표(답은 요청 안 함)', st === 200 && log.some(l => l.path.includes('select=profile_id,category,session,sub') && l.path.includes('category=not.is.null')));
+    canned['activity_terms?select'] = [term];
+    log = []; [st, b] = await handle(env, { action: 'act_answer', answer: { active: true, beginner: false, change: true, want_session: '해킹', kind: 'free', reason: 'x', note: ' 메모 ' }, ...mem });
+    const up = log.find(l => l.method === 'POST');
+    ok('활동 조사 응답: 내 프로필 줄로 저장 · 값 정리', st === 200 && up && up.path.startsWith('activity_members?on_conflict=term_id,profile_id') && up.body[0].profile_id === P.member.id && up.body[0].answer.kind === 'free' && up.body[0].answer.want_session === '' && !('reason' in up.body[0].answer) && up.body[0].answer.note === '메모' && !('category' in up.body[0]));
+    ok('활동 조사 응답 정리: 비활동은 사유·복귀 의향만', (() => { const c = actCleanAnswer({ active: false, kind: 'regular', back: 'x', reason: 'r' }); return c.active === false && c.back === 'maybe' && c.reason === 'r' && !('kind' in c); })());
+    canned['activity_terms?select'] = [{ ...term, closes_on: future(-1) }];
+    log = []; [st, b] = await handle(env, { action: 'act_answer', answer: { active: true }, ...mem }); ok('활동 조사 응답: 마감 뒤 409', st === 409 && b.error === 'closed' && !log.some(l => l.method === 'POST'));
+    canned['activity_terms?select'] = [term];
+    log = []; [st, b] = await handle(env, { action: 'act_place', items: [{ profile_id: 'p1', category: 'regular', session: '보컬' }], ...mem }); ok('배치: 일반 멤버 403', st === 403 && !log.some(l => l.method === 'POST'));
+    log = []; [st, b] = await handle(env, { action: 'act_place', items: [{ profile_id: 'p1', category: 'free', session: '보컬', sub: 'rest' }, { profile_id: 'p2', category: null }], ...mg });
+    const pl = log.find(l => l.method === 'POST');
+    ok('배치: 세션장 저장(답은 건드리지 않음)', st === 200 && pl && pl.body.length === 2 && pl.body[0].sub === 'rest' && pl.body[1].category === null && pl.body[1].session === null && !('answer' in pl.body[0]));
+    [st, b] = await handle(env, { action: 'act_place', items: [{ profile_id: 'p1', category: 'boss', session: '보컬' }], ...mg }); ok('배치: 모르는 구분 400', st === 400);
+    canned['activity_members?term_id'] = [{ profile_id: P.member.id }];
+    log = []; [st, b] = await handle(env, { action: 'act_sub', sub: 'rest', ...mem });
+    ok('자유↔휴식: 본인 줄 · 자유·휴식 구분일 때만', st === 200 && log.some(l => l.method === 'PATCH' && l.path.includes(`profile_id=eq.${P.member.id}`) && l.path.includes('category=eq.free')));
+    canned['activity_members?term_id'] = [];
+    [st, b] = await handle(env, { action: 'act_sub', sub: 'rest', ...mem }); ok('자유↔휴식: 정기·비기너는 409', st === 409);
+    log = []; [st, b] = await handle(env, { action: 'act_term_save', id: '2027-2', title: '2027 하반기', ...mg }); ok('조사 열기: 세션장 403', st === 403 && !log.some(l => l.method === 'POST'));
+    log = []; [st, b] = await handle(env, { action: 'act_term_save', id: '2027-2', title: '2027 하반기', teams: { regular: 5, beginner: 99 }, status: 'confirmed', ...sup });
+    const ts = log.find(l => l.method === 'POST');
+    ok('조사 열기: 운영 총괄 · 팀 수 범위 · 확정은 따로', st === 200 && ts.body[0].teams.regular === 5 && ts.body[0].teams.beginner === 2 && !('status' in ts.body[0]));
+    log = []; [st, b] = await handle(env, { action: 'act_confirm', ...mg }); ok('확정: 세션장 403', st === 403 && !log.some(l => l.method === 'PATCH'));
+    log = []; [st, b] = await handle(env, { action: 'act_confirm', ...sup }); ok('확정: 운영 총괄', st === 200 && b.status === 'confirmed' && log.some(l => l.method === 'PATCH' && l.body.status === 'confirmed'));
+    canned = { 'activity_terms?select': () => json({ message: 'no' }, 404) };
+    [st, b] = await handle(env, { action: 'act_state', ...mem }); ok('활동 조사: 표 없음 → missing', st === 200 && b.missing === true);
+    canned = {};
 }
 console.log(`${pass + fail}개 중 ${pass} 통과`);
 process.exit(fail ? 1 : 0);
