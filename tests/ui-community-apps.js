@@ -85,9 +85,10 @@ const FAKE_SB = `(function(){ window.__sbCalls=[]; const T=window.__T={community
   chk('만들기: 「이전 모임에서 가져오기」 — 모임을 골라 질문 복사(사본)·설명글 복사(다른 모임을 고르면 바뀜), 안 고르면 안내', cp.opts.length >= 3 && /먼저 골라/.test(cp.t0) && cp.q.join() === '세션:기타/드럼' && cp.shown && !cp.same && cp.t1 === '설명' && /잼 세션/.test(cp.d) && /<strong>안내<\/strong>/.test(cp.d), JSON.stringify(cp).slice(0, 400));
   const nc = await p.evaluate(async () => { const v = (id, x) => { document.getElementById(id).value = x; }; document.getElementById('cc_open').checked = true; ccOpenToggle();
     v('cc_title', '정원 없는 상시 모임'); v('cc_org_name', '김모임'); v('cc_org_phone', '010-1234-5678'); v('cc_org_email', 'a@b.kr'); v('cc_pw', 'pw1'); v('cc_pw2', 'pw1'); v('cc_capacity', '');
-    window.__sbCalls.length = 0; await submitCommunityCreate(); const ok = window.__sbCalls.includes('community_meetings:insert'), blk = window.__sbCalls.includes('time_blocks:insert');
-    const card = [...document.querySelectorAll('#communityContent .cm-ev')].find(e => /기타 소모임 상시 모집/.test(e.textContent)); return { ok, blk, toast: document.getElementById('auto-toast')?.textContent || '', ph: null }; });
+    window.__sbCalls.length = 0; const p1 = submitCommunityCreate(), p2 = submitCommunityCreate(); const dis = document.getElementById('ccSubmitBtn').disabled; await Promise.all([p1, p2]); const once = window.__sbCalls.filter(c => c === 'community_meetings:insert').length === 1 && dis; const ok = window.__sbCalls.includes('community_meetings:insert'), blk = window.__sbCalls.includes('time_blocks:insert');
+    const card = [...document.querySelectorAll('#communityContent .cm-ev')].find(e => /기타 소모임 상시 모집/.test(e.textContent)); return { ok, blk, once, toast: document.getElementById('auto-toast')?.textContent || '', ph: null }; });
   chk('만들기: 정원을 비워도 등록(상시 모집 — 시간표 차단 없음)', nc.ok && !nc.blk && !/정원/.test(nc.toast), JSON.stringify(nc));
+  chk('만들기: 버튼을 연달아 눌러도 모임은 하나(저장 중 버튼 비활성)', nc.once, JSON.stringify(nc));
   await p.evaluate(() => { state.communityCreateOpen = false; renderCommunityList(); }); await p.waitForTimeout(500);
   chk('목록: 정원 없는 모임은 「정원 제한 없음」', await p.evaluate(() => { const m = state.communityMeetings.find(x => /어쿠스틱 잼/.test(x.title)); return /정원 제한 없음/.test(_cmEventCardHTML(m)) && !/정원/.test(_cmBigCardHTML(m)); }));
   await p.evaluate((id) => renderCommunityDetail(id), CM); await p.waitForTimeout(900);
