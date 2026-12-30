@@ -325,6 +325,36 @@ function validateEventFields(e, { partial = false } = {}) {
             out.sales_open_at = d.toISOString();
         }
     }
+    if (e.sales_close_at !== undefined) {
+        if (e.sales_close_at === null || e.sales_close_at === '') out.sales_close_at = null;
+        else {
+            const d = new Date(e.sales_close_at);
+            if (isNaN(d)) return bad('예매 마감 일시를 확인해주세요.');
+            out.sales_close_at = d.toISOString();
+        }
+    }
+    // 티켓 종류(2026-12-31): [{id, name, price, limit, until}] 최대 6개. 종류가 있으면 events.price 는 최저가(목록 표시·유료 판정용)
+    if (e.ticket_types !== undefined) {
+        const arr = Array.isArray(e.ticket_types) ? e.ticket_types : [];
+        const seen = new Set(), types = [];
+        for (const x of arr.slice(0, TICKET_TYPE_MAX)) {
+            const name = String((x && x.name) || '').trim().slice(0, 20);
+            if (!name) continue;
+            const price = parseInt(x.price, 10) || 0;
+            if (price < 0 || price > 1000000) return bad(`'${name}' 티켓의 가격을 확인해주세요.`);
+            let limit = (x.limit === null || x.limit === undefined || x.limit === '') ? null : parseInt(x.limit, 10);
+            if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 1000)) return bad(`'${name}' 티켓의 수량은 1~1000 사이여야 합니다.`);
+            let until = null;
+            if (x.until) { const d = new Date(x.until); if (isNaN(d)) return bad(`'${name}' 티켓의 판매 종료 일시를 확인해주세요.`); until = d.toISOString(); }
+            let id = /^[a-z0-9]{4,12}$/.test(String(x.id || '')) ? String(x.id) : '';
+            while (!id || seen.has(id)) id = 't' + Math.random().toString(36).slice(2, 8);
+            if (types.some(t => t.name === name)) return bad(`티켓 종류 이름이 겹칩니다: ${name}`);
+            seen.add(id);
+            types.push({ id, name, price, limit, until });
+        }
+        out.ticket_types = types.length ? types : null;
+        if (types.length) out.price = Math.min(...types.map(t => t.price));
+    }
     if (e.venue_address !== undefined) out.venue_address = String(e.venue_address || '').trim().slice(0, 500) || null; // 장소 상세설명(주소·찾아오는 길)
     if (e.venue_lat !== undefined || e.venue_lng !== undefined) {
         const lat = (e.venue_lat === null || e.venue_lat === undefined || e.venue_lat === '') ? null : Number(e.venue_lat);
@@ -337,12 +367,52 @@ function validateEventFields(e, { partial = false } = {}) {
     return { fields: out };
 }
 
+const TICKET_TYPE_MAX = 6;
+// 2026-12-31 마이그레이션(20261231_event_tiers_promo.sql) 전의 DB — 새 칸·새 함수가 없다는 응답인지
+const NEW_COLS = ['sales_close_at', 'ticket_types'];
+const missingNewCol = (txt) => NEW_COLS.find(c => String(txt || '').includes(c)) || '';
+const NOT_READY = '이 기능은 아직 준비 중입니다. 운영진에게 문의해주세요.';
+// 새 칸이 없는 DB 에는 빈 값(null)인 새 칸을 빼고 다시 보낸다. 값이 있는데 칸이 없으면 준비 중 안내.
+async function writeEvent(env, path, method, fields) {
+    const send = (f) => sbFetch(env, path, { method, headers: { Prefer: 'return=representation' }, body: JSON.stringify(f) });
+    let r = await send(fields);
+    if (r.ok) return { r };
+    const txt = await r.text().catch(() => '');
+    if (!missingNewCol(txt)) return { r, txt };
+    if (NEW_COLS.some(c => fields[c] !== undefined && fields[c] !== null)) return { notReady: true, txt };
+    const f2 = { ...fields }; NEW_COLS.forEach(c => delete f2[c]);
+    r = await send(f2);
+    return r.ok ? { r } : { r, txt: await r.text().catch(() => '') };
+}
+// 예매 마감이 공연·오픈 시각과 맞는지
+function salesCloseProblem(close, starts, open) {
+    if (!close) return '';
+    if (new Date(close) > new Date(starts)) return '예매 마감 일시는 공연 일시보다 늦을 수 없습니다.';
+    if (open && new Date(close) <= new Date(open)) return '예매 마감 일시는 예매 오픈 일시보다 뒤여야 합니다.';
+    return '';
+}
+// 코드 한 개의 할인 적용 — DB 함수(book_event_ticket_v2)와 같은 계산
+function promoUnit(price, promo) {
+    if (!promo) return price;
+    if (promo.kind === 'free') return 0;
+    if (promo.kind === 'percent') return Math.max(price - Math.floor(price * Math.min(promo.value, 100) / 100), 0);
+    return Math.max(price - promo.value, 0);
+}
+const normPromo = (v) => { const c = String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^[A-Z0-9]{4,16}$/.test(c) ? c : ''; };
+const promoLabel = (p) => p.kind === 'free' ? '초대권 (무료)' : p.kind === 'percent' ? `${p.value}% 할인` : `${Number(p.value).toLocaleString()}원 할인`;
+
 const BOOK_ERR = {
     not_found: [404, '공연을 찾을 수 없습니다.'],
     closed:    [409, '예매가 마감된 공연입니다.'],
     started:   [409, '이미 시작된 공연입니다.'],
     bad_qty:   [400, '예매 가능한 매수를 초과했습니다.'],
     duplicate: [409, '이미 이 공연에 예매된 전화번호입니다. "내 티켓 조회"에서 확인해주세요.'],
+    sales_closed: [409, '예매가 마감된 공연입니다.'],
+    need_type: [400, '티켓 종류를 골라주세요.'],
+    bad_type:  [400, '고른 티켓 종류를 찾을 수 없습니다. 새로고침 후 다시 시도해주세요.'],
+    type_closed: [409, '이 티켓 종류는 판매가 끝났습니다.'],
+    bad_promo: [400, '코드를 확인해주세요.'],
+    promo_expired: [409, '사용 기간이 지난 코드입니다.'],
 };
 
 export async function onRequest(context) {
@@ -409,8 +479,14 @@ export async function onRequest(context) {
             } else if (body.answer) {
                 answers = [{ q: '', a: String(body.answer).trim().slice(0, 300) }];
             }
+            // 티켓 종류 · 초대/할인 코드(2026-12-31) — 검사는 DB 함수 book_event_ticket_v2 가 공연 행 잠금 안에서 한다
+            const typeId = /^[a-z0-9]{4,12}$/.test(String(body.type_id || '')) ? String(body.type_id) : '';
+            const promoRaw = String(body.promo || '').trim();
+            const promo = normPromo(promoRaw);
+            if (promoRaw && !promo) return fail(400, 'bad_promo', '코드를 확인해주세요.');
+            let evHasTypes = false, useV2 = true;
             // 공연 시작 시간이 지나면 예매 자동 마감 + 필수 질문 답변 검증 (서버에서도 차단)
-            const evr = await sbFetch(env, `events?id=eq.${body.event_id}&select=starts_at,sales_open_at,booking_question,booking_question_required,booking_questions&limit=1`);
+            const evr = await sbFetch(env, `events?id=eq.${body.event_id}&select=*&limit=1`);
             if (evr.ok) {
                 const [ev0] = await evr.json();
                 if (ev0 && new Date(ev0.starts_at) <= new Date()) {
@@ -419,6 +495,10 @@ export async function onRequest(context) {
                 if (ev0 && ev0.sales_open_at && new Date(ev0.sales_open_at) > new Date()) {
                     return fail(409, 'not_open', '아직 예매 오픈 전입니다.');
                 }
+                if (ev0 && ev0.sales_close_at && new Date(ev0.sales_close_at) <= new Date()) {
+                    return fail(409, 'sales_closed', '예매가 마감된 공연입니다.');
+                }
+                evHasTypes = !!(ev0 && Array.isArray(ev0.ticket_types) && ev0.ticket_types.length);
                 const evQs = ev0 && Array.isArray(ev0.booking_questions) && ev0.booking_questions.length
                     ? ev0.booking_questions
                     : (ev0 && ev0.booking_question ? [{ q: ev0.booking_question, required: !!ev0.booking_question_required }] : []);
@@ -431,10 +511,21 @@ export async function onRequest(context) {
             const answerStored = answers.filter(x => x.a);
 
             for (let attempt = 0; attempt < 5; attempt++) {
-                const r = await sbFetch(env, 'rpc/book_event_ticket', {
-                    method: 'POST',
-                    body: JSON.stringify({ p_event_id: body.event_id, p_name: name, p_phone: phone, p_qty: qty, p_code: newCode() }),
-                });
+                const base = { p_event_id: body.event_id, p_name: name, p_phone: phone, p_qty: qty, p_code: newCode() };
+                let r = useV2
+                    ? await sbFetch(env, 'rpc/book_event_ticket_v2', { method: 'POST', body: JSON.stringify({ ...base, p_type_id: typeId || null, p_promo: promo || null }) })
+                    : await sbFetch(env, 'rpc/book_event_ticket', { method: 'POST', body: JSON.stringify(base) });
+                if (useV2 && !r.ok) {
+                    // 새 함수가 아직 없는 DB(마이그레이션 전) — 종류·코드 없는 예매는 종전 함수로
+                    const txt = await r.text().catch(() => '');
+                    if (r.status === 404 || /PGRST202|book_event_ticket_v2/.test(txt)) {
+                        if (typeId || promo || evHasTypes) return fail(409, 'not_ready', NOT_READY);
+                        useV2 = false;
+                        r = await sbFetch(env, 'rpc/book_event_ticket', { method: 'POST', body: JSON.stringify(base) });
+                    } else {
+                        return json({ ok: false, error: 'db', message: '예매 처리 중 오류가 발생했습니다.', detail: txt.slice(0, 300) }, 502);
+                    }
+                }
                 if (!r.ok) {
                     return json({ ok: false, error: 'db', message: '예매 처리 중 오류가 발생했습니다.',
                         detail: (await r.text().catch(() => '')).slice(0, 300) }, 502);
@@ -452,6 +543,14 @@ export async function onRequest(context) {
                     return json({ ok: true, ticket: out.ticket, event: out.event, seats });
                 }
                 if (out.error === 'code_collision') continue; // 새 코드로 재시도
+                if (out.error === 'type_sold_out') {
+                    return json({ ok: false, error: 'type_sold_out', remaining: out.remaining,
+                        message: out.remaining > 0 ? `이 티켓 종류는 ${out.remaining}매만 남았습니다.` : '이 티켓 종류는 매진되었습니다.' }, 409);
+                }
+                if (out.error === 'promo_used_up') {
+                    return json({ ok: false, error: 'promo_used_up', remaining: out.remaining,
+                        message: out.remaining > 0 ? `이 코드는 ${out.remaining}매까지만 쓸 수 있습니다.` : '이미 모두 사용된 코드입니다.' }, 409);
+                }
                 if (out.error === 'sold_out') {
                     return json({ ok: false, error: 'sold_out', remaining: out.remaining,
                         message: out.remaining > 0 ? `남은 자리가 부족합니다. (잔여 ${out.remaining}석)` : '아쉽지만 매진되었습니다.' }, 409);
@@ -460,6 +559,26 @@ export async function onRequest(context) {
                 return fail(st, out.error, msg);
             }
             return fail(502, 'code_collision', '예매번호 생성에 실패했습니다. 다시 시도해주세요.');
+        }
+
+        // ── 공개: 초대/할인 코드 확인(예매 전 금액 미리보기) — 실제 적용·수량 검사는 예매 때 DB 함수가 다시 한다
+        if (action === 'promo_check') {
+            if (!isUuid(body.event_id)) return fail(400, 'bad_event', '공연 정보가 올바르지 않습니다.');
+            const code = normPromo(body.code);
+            if (!code) return fail(400, 'bad_promo', '코드를 확인해주세요.');
+            const pr = await sbFetch(env, `event_promos?event_id=eq.${body.event_id}&code=eq.${code}&select=code,kind,value,max_uses,expires_at&limit=1`);
+            if (!pr.ok) return fail(pr.status === 404 ? 409 : 502, pr.status === 404 ? 'not_ready' : 'db', pr.status === 404 ? NOT_READY : '코드를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
+            const [p] = await pr.json();
+            if (!p) return fail(404, 'bad_promo', '코드를 확인해주세요.');
+            if (p.expires_at && new Date(p.expires_at) <= new Date()) return fail(409, 'promo_expired', '사용 기간이 지난 코드입니다.');
+            let remaining = null;
+            if (p.max_uses != null) {
+                const ur = await sbFetch(env, `event_tickets?event_id=eq.${body.event_id}&promo_code=eq.${code}&status=in.(pending_payment,confirmed)&select=qty`);
+                const used = ur.ok ? (await ur.json()).reduce((n, t) => n + (t.qty || 0), 0) : 0;
+                remaining = Math.max(p.max_uses - used, 0);
+                if (remaining <= 0) return fail(409, 'promo_used_up', '이미 모두 사용된 코드입니다.');
+            }
+            return json({ ok: true, promo: { code: p.code, kind: p.kind, value: p.value, label: promoLabel(p), remaining } });
         }
 
         // ── 공개: 예매 조회 ────────────────────────────────────────
@@ -607,7 +726,11 @@ export async function onRequest(context) {
                 const seatNo = (await ensureSeats(env, ex)).reduce((m, x) => Math.max(m, x.seat_no), 0) + 1;
                 const mv = await seatMove({ ticket_id: ex.id, seat_no: seatNo });
                 if (!mv.ok || !(await mv.json().catch(() => [])).length) return conflict();
-                await sbFetch(env, `event_tickets?id=eq.${ex.id}`, { method: 'PATCH', body: JSON.stringify({ qty: Math.min(10, ex.qty + 1) }) }).catch(() => {});
+                const mergePatch = { qty: Math.min(10, ex.qty + 1) };
+                if (ex.unit_price != null && origin.unit_price != null && ex.unit_price !== origin.unit_price) {
+                    mergePatch.unit_price = Math.round((ex.unit_price * ex.qty + origin.unit_price) / (ex.qty + 1)); // 확정 매출 합계를 지키기 위한 평균
+                }
+                await sbFetch(env, `event_tickets?id=eq.${ex.id}`, { method: 'PATCH', body: JSON.stringify(mergePatch) }).catch(() => {});
                 await decrementQtyForTransfer(env, origin.id, activeCnt <= 1);
                 targetId = ex.id;
             } else if (activeCnt <= 1) {
@@ -622,7 +745,8 @@ export async function onRequest(context) {
                 // 분리: 받는 사람 명의 새 예매(1매·confirmed) → 좌석 이동 → 원 예매 qty −1
                 const nt = await sbFetch(env, 'event_tickets', { method: 'POST', headers: { Prefer: 'return=representation' },
                     body: JSON.stringify({ event_id: origin.event_id, code, buyer_name: name, buyer_phone: phone, qty: 1, status: 'confirmed', confirmed_at: nowIso,
-                        transferred_from: origin.id, transferred_at: nowIso, ...moved }) });
+                        transferred_from: origin.id, transferred_at: nowIso, ...moved,
+                        ...(origin.unit_price != null ? { unit_price: origin.unit_price, type_id: origin.type_id || null, type_name: origin.type_name || null } : {}) }) });
                 const [created] = nt.ok ? await nt.json().catch(() => []) : [];
                 if (!created) { await revert(); return json({ ok: false, error: 'db', message: '양도 처리 중 오류가 발생했습니다. 다시 시도해주세요.', detail: (await nt.text().catch(() => '')).slice(0, 200) }, 502); }
                 const mv = await seatMove({ ticket_id: created.id, seat_no: 1 });
@@ -643,7 +767,7 @@ export async function onRequest(context) {
         // ── 호스트 액션 (카카오 토큰 검증 필수) ────────────────────
         const HOST_ACTIONS = ['host_me', 'create_team', 'update_team', 'list_members', 'remove_member',
             'create_invite', 'accept_invite', 'create_event', 'update_event', 'set_event_status',
-            'my_events', 'attendees', 'confirm_payment', 'revert_payment', 'host_cancel', 'checkin', 'uncheckin', 'host_cancel_seat', 'delete_event',
+            'my_events', 'attendees', 'list_promos', 'create_promo', 'delete_promo', 'confirm_payment', 'revert_payment', 'host_cancel', 'checkin', 'uncheckin', 'host_cancel_seat', 'delete_event',
             'create_event_invite', 'event_invite_info', 'accept_event_invite', 'remove_co_team', 'lookup_invite'];
         if (HOST_ACTIONS.includes(action)) {
             const kk = await verifyKakao(body.kakao_token);
@@ -777,18 +901,20 @@ export async function onRequest(context) {
                 if (fields.sales_open_at && new Date(fields.sales_open_at) >= new Date(fields.starts_at)) {
                     return fail(400, 'bad_sales_open', '예매 오픈 일시는 공연 일시보다 앞서야 합니다.');
                 }
-                if (fields.price > 0) {
+                const closeBad = salesCloseProblem(fields.sales_close_at, fields.starts_at, fields.sales_open_at);
+                if (closeBad) return fail(400, 'bad_sales_close', closeBad);
+                const anyPaid = fields.price > 0 || (fields.ticket_types || []).some(t => t.price > 0);
+                if (anyPaid) {
                     fields.bank_info = String(e.bank_info || '').trim().slice(0, 120) || host.bank_info || null;
                     if (!fields.bank_info) return fail(400, 'need_bank', '유료 공연은 입금 계좌가 필요합니다.');
                 } else {
                     fields.bank_info = null;
                 }
-                const r = await sbFetch(env, 'events', {
-                    method: 'POST', headers: { Prefer: 'return=representation' },
-                    body: JSON.stringify({ ...fields, poster_url: e.poster_url || null, host_id: host.id, host_name: host.name }),
-                });
+                const w = await writeEvent(env, 'events', 'POST', { ...fields, poster_url: e.poster_url || null, host_id: host.id, host_name: host.name });
+                if (w.notReady) return fail(409, 'not_ready', NOT_READY);
+                const r = w.r;
                 if (!r.ok) return json({ ok: false, error: 'db', message: '공연 등록에 실패했습니다.',
-                    detail: (await r.text().catch(() => '')).slice(0, 300) }, 502);
+                    detail: String(w.txt || '').slice(0, 300) }, 502);
                 const [ev] = await r.json();
                 return json({ ok: true, event: ev });
             }
@@ -813,19 +939,22 @@ export async function onRequest(context) {
                 }
                 const newPrice = fields.price !== undefined ? fields.price : ev.price;
                 const newBank = fields.bank_info !== undefined ? fields.bank_info : ev.bank_info;
-                if (newPrice > 0 && !newBank) return fail(400, 'need_bank', '유료 공연은 입금 계좌가 필요합니다.');
+                const newTypes = fields.ticket_types !== undefined ? fields.ticket_types : ev.ticket_types;
+                if ((newPrice > 0 || (newTypes || []).some(t => t.price > 0)) && !newBank) return fail(400, 'need_bank', '유료 공연은 입금 계좌가 필요합니다.');
                 const newStarts = fields.starts_at !== undefined ? fields.starts_at : ev.starts_at;
                 const newOpen = fields.sales_open_at !== undefined ? fields.sales_open_at : ev.sales_open_at;
                 if (newOpen && new Date(newOpen) >= new Date(newStarts)) {
                     return fail(400, 'bad_sales_open', '예매 오픈 일시는 공연 일시보다 앞서야 합니다.');
                 }
+                const closeBad = salesCloseProblem(fields.sales_close_at !== undefined ? fields.sales_close_at : ev.sales_close_at, newStarts, newOpen);
+                if (closeBad) return fail(400, 'bad_sales_close', closeBad);
                 if (!Object.keys(fields).length) return fail(400, 'empty_patch', '수정할 내용이 없습니다.');
                 fields.updated_at = new Date().toISOString();
-                const r = await sbFetch(env, `events?id=eq.${ev.id}`, {
-                    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(fields),
-                });
+                const w = await writeEvent(env, `events?id=eq.${ev.id}`, 'PATCH', fields);
+                if (w.notReady) return fail(409, 'not_ready', NOT_READY);
+                const r = w.r;
                 if (!r.ok) return json({ ok: false, error: 'db', message: '공연 수정에 실패했습니다.',
-                    detail: (await r.text().catch(() => '')).slice(0, 300) }, 502);
+                    detail: String(w.txt || '').slice(0, 300) }, 502);
                 const [row] = await r.json();
                 return json({ ok: true, event: row });
             }
@@ -892,12 +1021,14 @@ export async function onRequest(context) {
                 const stats = {};
                 if (events.length) {
                     const ids = events.map(e => e.id).join(',');
-                    const tr = await sbFetch(env, `event_tickets?event_id=in.(${ids})&select=event_id,qty,status`);
+                    let tr = await sbFetch(env, `event_tickets?event_id=in.(${ids})&select=event_id,qty,status,unit_price`);
+                    if (!tr.ok) tr = await sbFetch(env, `event_tickets?event_id=in.(${ids})&select=event_id,qty,status`); // unit_price 칸이 없는 DB
                     if (tr.ok) {
+                        const priceOf = Object.fromEntries(events.map(e => [e.id, e.price || 0]));
                         for (const t of await tr.json()) {
-                            const s = stats[t.event_id] || (stats[t.event_id] = { taken: 0, pending: 0, confirmed: 0, checked_in: 0 });
+                            const s = stats[t.event_id] || (stats[t.event_id] = { taken: 0, pending: 0, confirmed: 0, checked_in: 0, sales: 0 });
                             if (t.status === 'pending_payment') { s.pending += t.qty; s.taken += t.qty; }
-                            else if (t.status === 'confirmed') { s.confirmed += t.qty; s.taken += t.qty; }
+                            else if (t.status === 'confirmed') { s.confirmed += t.qty; s.taken += t.qty; s.sales = (s.sales || 0) + t.qty * (t.unit_price != null ? t.unit_price : (priceOf[t.event_id] || 0)); }
                         }
                     }
                     // 입장 수는 좌석 단위 체크인 기준
@@ -939,6 +1070,56 @@ export async function onRequest(context) {
                 const co_teams = ct.ok ? (await ct.json()).map(x => x.event_hosts).filter(Boolean) : [];
                 const is_host_team = isAdmin || !!(await getMembership(env, ev.host_id, kakaoId));
                 return json({ ok: true, event: ev, tickets, co_teams, is_host_team });
+            }
+
+            // ── 초대/할인 코드 관리(2026-12-31) ──────────
+            if (action === 'list_promos' || action === 'create_promo' || action === 'delete_promo') {
+                const { ev, err } = await getEventOwned(env, body.event_id, kakaoId);
+                if (err) return fail(...err);
+                const noTable = (st, txt) => st === 404 || /event_promos|PGRST205|42P01/.test(String(txt || ''));
+                if (action === 'create_promo') {
+                    const kind = ['percent', 'amount', 'free'].includes(body.kind) ? body.kind : '';
+                    if (!kind) return fail(400, 'bad_kind', '할인 방식을 골라주세요.');
+                    let value = kind === 'free' ? 0 : parseInt(body.value, 10);
+                    if (kind === 'percent' && !(value >= 1 && value <= 100)) return fail(400, 'bad_value', '할인율은 1~100 사이여야 합니다.');
+                    if (kind === 'amount' && !(value >= 100 && value <= 1000000)) return fail(400, 'bad_value', '할인 금액을 확인해주세요. (100원 이상)');
+                    const rawCode = String(body.code || '').trim();
+                    const code = rawCode ? normPromo(rawCode) : newCode();
+                    if (!code) return fail(400, 'bad_code', '코드는 영문·숫자 4~16자로 적어주세요.');
+                    const maxUses = (body.max_uses === null || body.max_uses === undefined || body.max_uses === '') ? null : parseInt(body.max_uses, 10);
+                    if (maxUses !== null && !(maxUses >= 1 && maxUses <= 1000)) return fail(400, 'bad_max', '사용 가능 매수는 1~1000 사이여야 합니다.');
+                    let expires = null;
+                    if (body.expires_at) { const d = new Date(body.expires_at); if (isNaN(d)) return fail(400, 'bad_expires', '사용 기한을 확인해주세요.'); expires = d.toISOString(); }
+                    const r = await sbFetch(env, 'event_promos', { method: 'POST', headers: { Prefer: 'return=representation' },
+                        body: JSON.stringify({ event_id: ev.id, code, kind, value, max_uses: maxUses, expires_at: expires, memo: String(body.memo || '').trim().slice(0, 60) || null }) });
+                    if (!r.ok) {
+                        const txt = await r.text().catch(() => '');
+                        if (r.status === 409 || /23505|duplicate/.test(txt)) return fail(409, 'dup_code', '이 공연에 이미 있는 코드입니다.');
+                        if (noTable(r.status, txt)) return fail(409, 'not_ready', NOT_READY);
+                        return json({ ok: false, error: 'db', message: '코드를 만들지 못했습니다.', detail: txt.slice(0, 200) }, 502);
+                    }
+                    const [row] = await r.json();
+                    return json({ ok: true, promo: { ...row, used: 0, label: promoLabel(row) } });
+                }
+                if (action === 'delete_promo') {
+                    if (!isUuid(body.promo_id)) return fail(400, 'bad_promo', '코드를 찾을 수 없습니다.');
+                    const r = await sbFetch(env, `event_promos?id=eq.${body.promo_id}&event_id=eq.${ev.id}`, { method: 'DELETE' });
+                    if (!r.ok) return fail(502, 'db', '코드를 지우지 못했습니다.');
+                    return json({ ok: true });
+                }
+                const r = await sbFetch(env, `event_promos?event_id=eq.${ev.id}&select=*&order=created_at.asc`);
+                if (!r.ok) {
+                    const txt = await r.text().catch(() => '');
+                    if (noTable(r.status, txt)) return json({ ok: true, promos: [], not_ready: true });
+                    return fail(502, 'db', '코드 목록 조회에 실패했습니다.');
+                }
+                const promos = await r.json();
+                const used = {};
+                if (promos.length) {
+                    const ur = await sbFetch(env, `event_tickets?event_id=eq.${ev.id}&promo_code=not.is.null&status=in.(pending_payment,confirmed)&select=promo_code,qty`);
+                    if (ur.ok) for (const t of await ur.json()) used[t.promo_code] = (used[t.promo_code] || 0) + (t.qty || 0);
+                }
+                return json({ ok: true, promos: promos.map(p => ({ ...p, used: used[p.code] || 0, label: promoLabel(p) })) });
             }
 
             // ── 공연 공동 관리팀 초대 (팀 단위 — 연합공연) ──────────

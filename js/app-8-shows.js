@@ -143,12 +143,90 @@
             if (ev.sales_open_at && new Date(ev.sales_open_at) > new Date()) {
                 return { label: '오픈 예정', cls: 'warn', bg: '#FEF3C7', fg: '#92400E', bookable: false, remaining: null, opensAt: ev.sales_open_at };
             }
+            if (ev.sales_close_at && new Date(ev.sales_close_at) <= new Date()) return { label: '예매 마감', cls: 'closed', bg: 'var(--wds-gray-100)', fg: 'var(--wds-gray-500)', bookable: false, remaining: 0 };
+            const _ts = _evTypes(ev);
+            if (_ts.length && !_ts.some(t => _typeState(ev, t).ok)) {
+                const allSold = _ts.every(t => _typeState(ev, t).sold);
+                return allSold ? { label: '매진', cls: 'sold', bg: '#FEE2E2', fg: '#991B1B', bookable: false, remaining: 0 }
+                    : { label: '예매 마감', cls: 'closed', bg: 'var(--wds-gray-100)', fg: 'var(--wds-gray-500)', bookable: false, remaining: 0 };
+            }
             if (!s) return { label: '예매 가능', cls: 'ok', bg: '#DCFCE7', fg: '#166534', bookable: true, remaining: null };
             const rem = Math.max(0, s.capacity - s.taken);
             if (rem <= 0) return { label: '매진', cls: 'sold', bg: '#FEE2E2', fg: '#991B1B', bookable: false, remaining: 0 };
             if (rem <= 10) return { label: `잔여 ${rem}석`, cls: 'warn', bg: '#FEF3C7', fg: '#92400E', bookable: true, remaining: rem };
             return { label: '예매 가능', cls: 'ok', bg: '#DCFCE7', fg: '#166534', bookable: true, remaining: rem };
         }
+        // ── 티켓 종류(2026-12-31): events.ticket_types [{id,name,price,limit,until}] — 없으면 종전 단일 가격
+        const _won = (n) => Number(n) > 0 ? '₩' + Number(n).toLocaleString() : '무료';
+        function _evTypes(ev) { return ev && Array.isArray(ev.ticket_types) ? ev.ticket_types.filter(t => t && t.id && t.name) : []; }
+        function _evAnyPaid(ev) { const ts = _evTypes(ev); return ts.length ? ts.some(t => (t.price || 0) > 0) : (ev.price || 0) > 0; }
+        function _evPriceStr(ev) { // 목록·상세의 가격 한 줄: 종류가 여럿이고 값이 다르면 「₩10,000~」
+            const ts = _evTypes(ev);
+            if (!ts.length) return _won(ev.price);
+            const live = ts.filter(t => _typeState(ev, t).ok); // 지금 살 수 있는 종류 기준(전부 끝났으면 전체)
+            const ps = (live.length ? live : ts).map(t => t.price || 0), mn = Math.min(...ps), mx = Math.max(...ps);
+            return _won(mn) + (mx > mn ? '~' : '');
+        }
+        function _typeState(ev, t) { // {ok, ended, sold, left}
+            const taken = ((_showsState.typeSeats || {})[ev.id] || {})[t.id] || 0;
+            const ended = !!(t.until && new Date(t.until) <= new Date());
+            const left = t.limit != null ? Math.max(t.limit - taken, 0) : null;
+            return { ended, sold: left === 0, left, ok: !ended && left !== 0 };
+        }
+        function _typeNote(ev, t) {
+            const st = _typeState(ev, t);
+            if (st.ended) return '판매 종료';
+            if (st.sold) return '매진';
+            const bits = [];
+            if (st.left != null) bits.push(`${st.left}매 남음`);
+            if (t.until) bits.push(`${_showDateStr(t.until)}까지`);
+            return bits.join(' · ');
+        }
+        // 한 예매의 1매 가격 — 예매 때 기록한 값(unit_price) 우선, 옛 예매는 공연 가격
+        const _ticketUnit = (t, ev) => (t && t.unit_price != null) ? Number(t.unit_price) : Number((ev && ev.price) || 0);
+
+        // ── 캘린더에 추가(2026-12-31): 구글 캘린더 링크 + .ics 파일(애플·기타). 끝 시각을 모르므로 2시간으로 잡는다
+        function _calStamp(d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z'); }
+        function _showCalData(ev) {
+            const s = new Date(ev.starts_at), e = new Date(s.getTime() + 2 * 3600e3);
+            const url = `${location.origin}/show/${ev.id}`;
+            const loc = [ev.venue, ev.venue_address].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+            return { s, e, url, loc, title: String(ev.title || '공연') };
+        }
+        function showCalSheet(id) {
+            const ev = (_showsState.event && _showsState.event.id === id) ? _showsState.event
+                : (_showsState.tEvent && _showsState.tEvent.id === id) ? _showsState.tEvent : (_showsState.events || []).find(x => x.id === id);
+            if (!ev) return;
+            const c = _showCalData(ev);
+            const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(c.title)
+                + '&dates=' + _calStamp(c.s) + '/' + _calStamp(c.e) + '&location=' + encodeURIComponent(c.loc) + '&details=' + encodeURIComponent(c.url);
+            gtSheetOpen('캘린더에 추가', `<div id="showCalBox">
+                <div style="font-size:0.9rem;font-weight:800;color:var(--wds-black)">${escapeHtml(c.title)}</div>
+                <div style="font-size:0.82rem;color:var(--wds-gray-600);margin:4px 0 14px;line-height:1.6">${_showDateLong(ev.starts_at)}<br>${escapeHtml(c.loc)}</div>
+                <a class="gaa-btn gaa-btn-block gaa-btn-primary" id="showCalGoogle" href="${escapeHtml(g)}" target="_blank" rel="noopener" style="text-decoration:none;margin-bottom:8px">구글 캘린더에 추가</a>
+                <button type="button" class="gaa-btn gaa-btn-block gaa-btn-secondary" id="showCalIcs" onclick="showCalDownload('${jsStr(ev.id)}')">캘린더 파일 받기 (애플·기타)</button>
+                <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:10px;line-height:1.6">끝나는 시각은 시작 2시간 뒤로 들어가요. 캘린더에서 고칠 수 있어요.</div></div>`);
+        }
+        function showCalIcsText(ev) {
+            const c = _showCalData(ev), esc = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
+            return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Gather all around//shows//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+                `UID:show-${ev.id}@gatherallaround.com`, `DTSTAMP:${_calStamp(new Date())}`, `DTSTART:${_calStamp(c.s)}`, `DTEND:${_calStamp(c.e)}`,
+                `SUMMARY:${esc(c.title)}`, `LOCATION:${esc(c.loc)}`, `DESCRIPTION:${esc(c.url)}`, `URL:${c.url}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n';
+        }
+        function showCalDownload(id) {
+            const ev = (_showsState.event && _showsState.event.id === id) ? _showsState.event
+                : (_showsState.tEvent && _showsState.tEvent.id === id) ? _showsState.tEvent : (_showsState.events || []).find(x => x.id === id);
+            if (!ev) return;
+            try {
+                const blob = new Blob([showCalIcsText(ev)], { type: 'text/calendar;charset=utf-8' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob); a.download = 'show.ics';
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+                showToast('캘린더 파일을 받았어요. 열면 일정에 추가돼요.');
+            } catch (e) { console.error('ics:', e); showToast('파일을 만들지 못했어요. 구글 캘린더 버튼을 이용해주세요.'); }
+        }
+
         const _sxChip = (label, cls) => `<span class="cm-chip ${cls || 'closed'}">${label}</span>`;
         function _showDateLong(iso) { // "10월 23일 (금) 19:30"
             const d = new Date(iso); if (isNaN(d)) return '';
@@ -166,6 +244,19 @@
                 const { data: seats, error: se } = await supabaseClient.from('event_seats').select('*');
                 if (!se && Array.isArray(seats)) seats.forEach(s => { _showsState.seats[s.event_id] = s; });
             } catch (_) { /* 잔여석은 부가 정보 */ }
+            await _fetchTypeSeats();
+        }
+        // 종류별 예매 매수(event_type_seats 뷰 — 없으면 조용히 빈 값). eventId 를 주면 그 공연만 갱신
+        async function _fetchTypeSeats(eventId) {
+            _showsState.typeSeats = _showsState.typeSeats || {};
+            try {
+                let q = supabaseClient.from('event_type_seats').select('*');
+                if (eventId) q = q.eq('event_id', eventId);
+                const { data, error } = await q;
+                if (error || !Array.isArray(data)) return;
+                if (eventId) _showsState.typeSeats[eventId] = {}; else _showsState.typeSeats = {};
+                data.forEach(r => { (_showsState.typeSeats[r.event_id] = _showsState.typeSeats[r.event_id] || {})[r.type_id] = r.taken || 0; });
+            } catch (_) {}
         }
 
         // D-day 라벨 — 오늘/D-n (7일 이내만), 지났거나 멀면 null
@@ -183,11 +274,11 @@
         function _showCardHTML(ev) {
             const seat = _seatInfo(ev);
             const poster = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="" loading="lazy">` : '🎸';
-            const priceStr = ev.price > 0 ? `₩${Number(ev.price).toLocaleString()}` : '무료';
+            const priceStr = _evPriceStr(ev);
             const dday = _dday(ev.starts_at);
             const go = `showShowsSection(['${jsStr(ev.id)}'])`;
             return `<div class="show-card${seat.cls === 'closed' ? ' closed' : ''}" role="button" tabindex="0" onclick="${go}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${go}}">
-                <div class="show-poster">${poster}<div class="chips">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}</div></div>
+                <div class="show-poster">${poster}<div class="chips">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}${_sxCloseSoon(ev, seat) ? _sxChip('마감 임박', 'warn') : ''}</div></div>
                 <div class="show-card-body">
                     <div class="when">${_showDateStr(ev.starts_at)}</div>
                     <div class="show-card-title">${escapeHtml(ev.title)}</div>
@@ -200,6 +291,12 @@
         // ── 공연이 적을 때(2026-12-31, 커뮤니티 목록과 같은 생각): 다가오는 공연이 SX_BIG_MAX 개 이하면 포스터 격자 대신 큰 카드,
         //    아래에 지난 공연 가로 줄·호스트 안내를 붙여 화면이 비어 보이지 않게 한다(검색 중·지난 공연 탭은 종전 격자)
         const SX_BIG_MAX = 2;
+        const SX_CLOSE_SOON_DAYS = 3; // 예매 마감 시각이 이 안이면 「마감 임박」 칩(예매할 수 있는 공연만)
+        function _sxCloseSoon(ev, seat) {
+            if (!ev.sales_close_at || !(seat || _seatInfo(ev)).bookable) return false;
+            const ms = new Date(ev.sales_close_at) - new Date();
+            return ms > 0 && ms <= SX_CLOSE_SOON_DAYS * 86400e3;
+        }
         function _sxDdayAny(iso) { // 큰 카드는 멀어도 D-day 를 보여 준다
             const d = new Date(iso); if (isNaN(d)) return '';
             const t = new Date(); t.setHours(0, 0, 0, 0); const day = new Date(d); day.setHours(0, 0, 0, 0);
@@ -214,7 +311,7 @@
         function showsListBook(id) { _showsState.autoBook = id; showShowsSection([id]); } // 상세를 열고 예매 시트까지
         function _showBigCardHTML(ev) {
             const seat = _seatInfo(ev), dday = _sxDdayAny(ev.starts_at), ex = _sxExcerpt(ev);
-            const priceStr = ev.price > 0 ? `₩${Number(ev.price).toLocaleString()}` : '무료';
+            const priceStr = _evPriceStr(ev);
             const id = jsStr(ev.id), go = `showShowsSection(['${id}'])`;
             const poster = ev.poster_url ? `<img src="${escapeHtml(ev.poster_url)}" alt="" loading="lazy">` : '<span class="ph">🎸</span>';
             const cta = seat.bookable
@@ -224,14 +321,14 @@
                 <div class="sx-big-top" role="button" tabindex="0" onclick="${go}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${go}}">
                     <div class="sx-big-poster${ev.poster_url ? '' : ' noimg'}">${poster}</div>
                     <div class="sx-big-bd">
-                        <div class="cm-big-chips">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}${ev.price > 0 ? '' : _sxChip('무료', 'ok')}</div>
+                        <div class="cm-big-chips">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}${_sxCloseSoon(ev, seat) ? _sxChip('마감 임박', 'warn') : ''}${_evAnyPaid(ev) ? '' : _sxChip('무료', 'ok')}</div>
                         <h3 class="sx-big-tt show-card-title">${escapeHtml(ev.title)}</h3>
                         <div class="sx-big-when">${_showDateLong(ev.starts_at)}</div>
                         <div class="sx-big-mt"><b>${escapeHtml(ev.host_name || '')}</b>${ev.host_name && ev.venue ? ' · ' : ''}${escapeHtml(ev.venue || '')}</div>
                         ${ex ? `<p class="sx-big-ex">${escapeHtml(ex)}</p>` : ''}
                     </div>
                 </div>
-                <div class="sx-big-ft"><div class="fee"><small>${ev.price > 0 ? '1매' : '참가비'}</small><b>${priceStr}</b></div>
+                <div class="sx-big-ft"><div class="fee"><small>${_evAnyPaid(ev) ? '1매' : '참가비'}</small><b>${priceStr}</b></div>
                     <div class="gaa-btn-row"><button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="${go}">자세히</button>${cta}</div></div>
             </article>`;
         }
@@ -372,8 +469,11 @@
                 const { data: cts } = await supabaseClient.from('event_co_hosts_public').select('*').eq('event_id', ev.id);
                 if (Array.isArray(cts)) coTeams = cts;
             } catch (_) {}
+            await _fetchTypeSeats(ev.id);
             const seat = _seatInfo(ev);
-            const priceStr = ev.price > 0 ? `₩${Number(ev.price).toLocaleString()}` : '무료';
+            const priceStr = _evPriceStr(ev);
+            const evTypes = _evTypes(ev), anyPaid = _evAnyPaid(ev);
+            _showsState.promo = null;
             const maxQty = Math.max(1, Math.min(ev.max_per_booking || 4, seat.remaining == null ? (ev.max_per_booking || 4) : seat.remaining));
             const descHtml = ev.description ? renderMarkdown(ev.description) : '';
             const hasCoords = ev.venue_lat != null && ev.venue_lng != null;
@@ -407,12 +507,14 @@
                         <div class="cm-stats">
                             <div><small>가격</small><b>${priceStr}</b></div>
                             <div><small>잔여석</small><b>${remainStr}</b></div>
-                            <div><small>${seat.opensAt ? '예매 오픈' : '예매 마감'}</small><b>${seat.opensAt ? _showDateStr(seat.opensAt) : (seat.bookable ? '공연 시작 전' : seat.label)}</b></div>
+                            <div><small>${seat.opensAt ? '예매 오픈' : '예매 마감'}</small><b>${seat.opensAt ? _showDateStr(seat.opensAt) : (seat.bookable ? (ev.sales_close_at ? _showDateStr(ev.sales_close_at) : '공연 시작 전') : seat.label)}</b></div>
                         </div>
+                        ${evTypes.length ? `<div class="sx-types" id="showTypeList">${evTypes.map(t => { const st = _typeState(ev, t); return `<div class="sx-type${st.ok ? '' : ' off'}"><span class="n">${escapeHtml(t.name)}</span><span class="m">${escapeHtml(_typeNote(ev, t))}</span><b>${_won(t.price)}</b></div>`; }).join('')}</div>` : ''}
                         <div class="cm-rows">
                             <div class="r"><span class="k">주최</span><span class="v">${hostLogo}<span class="txt">${escapeHtml(ev.host_name || '')}${coTeams.length ? `<span class="sub">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</span>` : ''}</span>${snsUrl && !hasBio ? `<a class="lnk" href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener">SNS</a>` : ''}</span></div>
                             ${venueRow}
-                            ${ev.price > 0 ? `<div class="r"><span class="k">결제</span><span class="v"><span class="txt">계좌이체 · 1매 기준 · 입금 확인 후 확정</span></span></div>` : ''}
+                            ${anyPaid ? `<div class="r"><span class="k">결제</span><span class="v"><span class="txt">계좌이체 · 1매 기준 · 입금 확인 후 확정</span></span></div>` : ''}
+                            ${new Date(ev.starts_at) > new Date() ? `<div class="r"><span class="k">일정</span><span class="v"><span class="txt">${_showDateLong(ev.starts_at)}</span><button type="button" class="lnk" id="showCalBtn" onclick="showCalSheet('${jsStr(ev.id)}')">캘린더에 추가</button></span></div>` : ''}
                         </div>
                     </div>
                 </div>
@@ -425,19 +527,27 @@
             html += `</div>`; // .cm-lower
             if (seat.bookable) {
                 const qtyOpts = Array.from({ length: maxQty }, (_, i) => `<option value="${i + 1}">${i + 1}매</option>`).join('');
-                const ctaLabel = `예매하기${ev.price > 0 ? ` · ₩${Number(ev.price).toLocaleString()}/매` : ' · 무료'}`;
+                const ctaLabel = '예매하기';
+                const firstOk = evTypes.find(t => _typeState(ev, t).ok);
+                const typeField = evTypes.length ? `<div class="cm-f"><label>티켓 종류 <span class="req">*</span></label><div class="sx-type-pick" id="showTypePick">${evTypes.map(t => { const st = _typeState(ev, t); return `<label class="sx-type-opt${st.ok ? '' : ' off'}"><input type="radio" name="showType" value="${escapeHtml(t.id)}"${st.ok ? '' : ' disabled'}${firstOk && firstOk.id === t.id ? ' checked' : ''} onchange="showBookRecalc()"><span class="n">${escapeHtml(t.name)}<small>${escapeHtml(_typeNote(ev, t))}</small></span><b>${_won(t.price)}</b></label>`; }).join('')}</div></div>` : '';
                 html += `<div class="cm-sticky-pad"></div>
-                <div class="cm-sticky"><div class="pr"><small>${ev.price > 0 ? '1매' : '참가비'}</small><b>${priceStr}</b></div><button type="button" class="gaa-btn gaa-btn-primary" id="showBookOpenBtn" onclick="openBookingSheet()">예매하기</button></div>
+                <div class="cm-sticky"><div class="pr"><small>${anyPaid ? '1매' : '참가비'}</small><b>${priceStr}</b></div><button type="button" class="gaa-btn gaa-btn-primary" id="showBookOpenBtn" onclick="openBookingSheet()">예매하기</button></div>
                 <div id="bookSheetWrap" class="cm-sheet-wrap hidden" role="dialog" aria-modal="true" aria-label="예매하기">
                     <div class="cm-sheet-bg" onclick="closeBookingSheet()"></div>
                     <div class="cm-sheet">
                         <div class="cm-sheet-head"><span class="grab" aria-hidden="true"></span><h3>예매하기</h3><button type="button" class="cm-ib" onclick="closeBookingSheet()" aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
                         <div class="cm-sheet-body"><div class="cm-form">
                             <p>${escapeHtml(ev.title)} · ${_showDateStr(ev.starts_at)}</p>
-                            ${ev.price > 0 ? `<div class="cm-note" style="margin-bottom:14px">계좌이체 예매 — 예매 후 안내되는 계좌로 입금하시면 호스트 확인 후 확정됩니다.</div>` : ''}
+                            ${anyPaid ? `<div class="cm-note" style="margin-bottom:14px">계좌이체 예매 — 예매 후 안내되는 계좌로 입금하시면 호스트 확인 후 확정됩니다.</div>` : ''}
+                            ${typeField}
                             <div class="cm-f"><label>이름 <span class="req">*</span></label><input type="text" id="showName" placeholder="실명 입력"></div>
                             <div class="cm-f"><label>연락처 <span class="req">*</span></label><input type="tel" id="showPhone" placeholder="010-0000-0000"></div>
-                            <div class="cm-f"><label>매수 <span class="req">*</span></label><select id="showQty" style="width:140px">${qtyOpts}</select></div>
+                            <div class="cm-f"><label>매수 <span class="req">*</span></label><select id="showQty" style="width:140px" onchange="showBookRecalc()">${qtyOpts}</select></div>
+                            <details class="sx-promo" id="showPromoBox"><summary>초대·할인 코드가 있나요?</summary>
+                                <div class="sx-promo-row"><input type="text" id="showPromo" maxlength="16" autocapitalize="characters" autocomplete="off" placeholder="코드 입력" oninput="showPromoClear()"><button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" id="showPromoBtn" onclick="applyShowPromo('${jsStr(ev.id)}')">적용</button></div>
+                                <div id="showPromoResult" class="sx-promo-res"></div>
+                            </details>
+                            <div class="sx-total" id="showTotal"></div>
                             ${_evQuestionsOf(ev).map((qq, i) => `<div class="cm-f"><label>${escapeHtml(qq.q)}${qq.required ? ' <span class="req">*</span>' : ''}</label><input type="text" id="showAnswer-${i}" maxlength="300" placeholder="답변 입력${qq.required ? '' : ' (선택)'}"></div>`).join('')}
                             <div class="cm-f">
                                 <label class="cm-consent"><input type="checkbox" id="showPrivacyAgree" style="width:18px;height:18px;margin-top:1px;flex:none;cursor:pointer"> <span><b>[필수] 개인정보 수집·이용에 동의합니다.</b><small style="display:block;font-size:0.74rem;color:var(--wds-gray-600);margin-top:4px;line-height:1.6">· 수집 항목: 이름, 연락처 · 이용 목적: 공연 예매 확인 및 입장 관리<br>· 보유 기간: 공연 종료 후 1년 보관 후 파기 · 거부 시 예매가 제한됩니다.</small></span></label>
@@ -453,6 +563,7 @@
             c.innerHTML = html;
             window.scrollTo({ top: 0, behavior: 'instant' });
             if (hasCoords) _renderShowMap(ev);
+            showBookRecalc();
             _renderShowPosterProjects(ev.id);
             if (_showsState.autoBook === ev.id) { _showsState.autoBook = null; if (seat.bookable && document.getElementById('bookSheetWrap')) setTimeout(openBookingSheet, 60); } // 목록 큰 카드의 [예매하기]
             else _showsState.autoBook = null;
@@ -506,6 +617,53 @@
             } catch (_) { el.style.display = 'none'; }
         }
 
+        // 예매 시트 합계 — 고른 종류·매수·적용한 코드로 다시 계산(서버가 예매 때 다시 계산하므로 여기는 미리보기)
+        function _bookPick() {
+            const ev = _showsState.event || {}, types = _evTypes(ev);
+            const tid = document.querySelector('input[name="showType"]:checked')?.value || '';
+            const type = types.find(t => t.id === tid) || null;
+            const price = types.length ? (type ? (type.price || 0) : 0) : (ev.price || 0);
+            const promo = _showsState.promo || null;
+            const unit = !promo ? price : promo.kind === 'free' ? 0 : promo.kind === 'percent' ? Math.max(price - Math.floor(price * Math.min(promo.value, 100) / 100), 0) : Math.max(price - promo.value, 0);
+            const qty = parseInt(document.getElementById('showQty')?.value, 10) || 1;
+            return { ev, types, type, price, unit, qty, promo };
+        }
+        function showBookRecalc() {
+            const el = document.getElementById('showTotal'); if (!el) return;
+            const k = _bookPick();
+            // 고른 종류의 남은 수량만큼만 매수를 고를 수 있게
+            const sel = document.getElementById('showQty');
+            if (sel && k.type) {
+                const left = _typeState(k.ev, k.type).left;
+                [...sel.options].forEach(o => { o.disabled = left != null && Number(o.value) > left; });
+                if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) { sel.value = '1'; k.qty = 1; }
+            }
+            const total = k.unit * k.qty;
+            el.innerHTML = `<span>합계</span><b>${total > 0 ? '₩' + total.toLocaleString() : '무료'}</b><small>${k.qty}매${k.unit > 0 ? ` × ₩${k.unit.toLocaleString()}` : ''}${k.promo ? ` · ${escapeHtml(k.promo.label)}${k.unit !== k.price ? ` (정가 ₩${Number(k.price).toLocaleString()})` : ''}` : ''}</small>`;
+        }
+        function showPromoClear() {
+            if (!_showsState.promo) return;
+            _showsState.promo = null;
+            const r = document.getElementById('showPromoResult'); if (r) { r.textContent = ''; r.className = 'sx-promo-res'; }
+            showBookRecalc();
+        }
+        async function applyShowPromo(eventId) {
+            const inp = document.getElementById('showPromo'), r = document.getElementById('showPromoResult'), btn = document.getElementById('showPromoBtn');
+            const code = (inp?.value || '').trim().toUpperCase();
+            const say = (msg, ok) => { if (r) { r.textContent = msg; r.className = 'sx-promo-res ' + (ok ? 'ok' : 'err'); } };
+            _showsState.promo = null;
+            if (!code) { say('코드를 입력해주세요.', false); showBookRecalc(); return; }
+            if (btn) btn.disabled = true;
+            try {
+                const out = await eventApi({ action: 'promo_check', event_id: eventId, code });
+                if (!out.ok) { say(out.message || '코드를 확인해주세요.', false); showBookRecalc(); return; }
+                _showsState.promo = out.promo;
+                if (inp) inp.value = out.promo.code;
+                say(`적용됨 · ${out.promo.label}${out.promo.remaining != null ? ` (${out.promo.remaining}매까지)` : ''}`, true);
+                showBookRecalc();
+            } finally { if (btn) btn.disabled = false; }
+        }
+
         async function submitShowBooking(eventId) {
             const res = document.getElementById('showsBookResult');
             const showErr = (msg) => { if (res) { res.textContent = msg; res.style.color = '#e74c3c'; } };
@@ -516,6 +674,10 @@
             const qty = parseInt(document.getElementById('showQty')?.value, 10) || 1;
             if (!name) { showErr('이름을 입력해주세요.'); return; }
             if (!/^01[016789][0-9]{7,8}$/.test((phone || '').replace(/\D/g, ''))) { showErr('휴대폰 번호를 확인해주세요.'); return; }
+            const pick = _bookPick();
+            if (pick.types.length && !pick.type) { showErr('티켓 종류를 골라주세요.'); return; }
+            const promoTyped = (document.getElementById('showPromo')?.value || '').trim().toUpperCase();
+            if (promoTyped && !(pick.promo && pick.promo.code === promoTyped)) { showErr('코드 옆의 [적용]을 눌러 확인해주세요.'); document.getElementById('showPromoBox')?.setAttribute('open', ''); return; }
             if (!document.getElementById('showPrivacyAgree')?.checked) { showErr('개인정보 수집·이용에 동의해주세요.'); return; }
             // 호스트 질문 답변 수집 — 문답 쌍으로 저장 (질문이 나중에 바뀌어도 당시 문답 보존)
             const evQs = _evQuestionsOf(_showsState.event || {});
@@ -528,6 +690,7 @@
             if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
             try {
                 const out = await eventApi({ action: 'book', event_id: eventId, name, phone, qty,
+                    ...(pick.type ? { type_id: pick.type.id } : {}), ...(pick.promo ? { promo: pick.promo.code } : {}),
                     ...(answers.some(x => x.a) ? { answers } : {}) });
                 if (!out.ok) { showErr(out.message || '예매에 실패했습니다.'); return; }
                 _showsState.ticket = { ...out.ticket, seats: out.seats || [], transfers: out.transfers || [] };
@@ -555,7 +718,8 @@
             if (!t || !ev) { renderTicketLookup(''); return; }
             const cancellable = (t.status === 'pending_payment' || t.status === 'confirmed')
                 && !t.checked_in_at && new Date(ev.starts_at) > new Date() && !_ticketTransferred(t); // 양도받은 티켓은 직접 취소 불가(2026-10-20)
-            const amount = (ev.price || 0) * (t.qty || 1);
+            const amount = _ticketUnit(t, ev) * (t.qty || 1);
+            const upcoming = new Date(ev.starts_at) > new Date() && t.status !== 'cancelled';
             let html = `
                 <div class="ticket-box">
                     <div style="margin-bottom:10px">${_ticketChip(t)}</div>
@@ -566,7 +730,7 @@
                         📅 ${_showDateStr(ev.starts_at)}
                     </div>
                     ${_ticketSeatBlocks(t)}
-                    <div style="font-size:0.82rem;color:var(--wds-gray-700);margin-top:8px">${escapeHtml(t.buyer_name)} · ${t.qty}매${amount > 0 ? ` · ₩${amount.toLocaleString()}` : ''}</div>
+                    <div style="font-size:0.82rem;color:var(--wds-gray-700);margin-top:8px" id="ticketSummary">${escapeHtml(t.buyer_name)} · ${t.type_name ? escapeHtml(t.type_name) + ' ' : ''}${t.qty}매${amount > 0 ? ` · ₩${amount.toLocaleString()}` : ''}${t.promo_code ? ` · 코드 ${escapeHtml(t.promo_code)} 적용` : ''}</div>
                 </div>`;
             if (t.status === 'pending_payment') {
                 html += `
@@ -584,7 +748,8 @@
                     이 화면을 캡처하거나 예매번호를 저장해주세요.<br>공연 입장 시 QR 또는 예매번호를 제시하시면 됩니다.<br>
                     "내 티켓 조회"에서 예매번호+전화번호로 언제든 다시 볼 수 있습니다.
                 </div>
-                <div style="display:flex;gap:8px;margin-top:18px">
+                ${upcoming ? `<button class="gaa-btn gaa-btn-sm gaa-btn-secondary gaa-btn-block" id="ticketCalBtn" style="margin-top:16px" onclick="showCalSheet('${jsStr(ev.id)}')">캘린더에 추가</button>` : ''}
+                <div style="display:flex;gap:8px;margin-top:${upcoming ? 8 : 18}px">
                     <button class="gaa-btn gaa-btn-sm gaa-btn-secondary" style="flex:1" onclick="showShowsSection()">공연 목록</button>
                     ${cancellable ? `<button class="gaa-btn gaa-btn-sm gaa-btn-danger" style="flex:1" onclick="cancelMyTicket()">예매 취소</button>` : ''}
                 </div>`;
@@ -1296,6 +1461,45 @@
             showToast('기본 틀을 넣었어요. 예시 문구를 지우고 채워 주세요.');
         }
 
+        // ── 홍보용 QR(2026-12-31): 공연 페이지(/show/<id>)로 바로 가는 QR — 포스터·전단·SNS 에 붙이는 용도(입장용 티켓 QR 과 다르다)
+        function _showPageQr(url) { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); return qr; }
+        function hostShowQr(id) {
+            const ev = (_hostState.events || []).find(e => e.id === id) || (_hostState.attEvent && _hostState.attEvent.id === id ? _hostState.attEvent : null);
+            const url = `${location.origin}/show/${id}`, title = (ev && ev.title) || '공연';
+            let svg = '';
+            try { if (typeof qrcode !== 'undefined') svg = _showPageQr(url).createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (_) {}
+            gtSheetOpen('홍보용 QR', `<div id="hostShowQrBox" style="text-align:center">
+                <div style="font-size:0.92rem;font-weight:800;color:var(--wds-black);margin-bottom:10px">${escapeHtml(title)}</div>
+                ${svg ? `<div class="qr-frame" style="max-width:220px;margin:0 auto 10px">${svg}</div>` : '<div style="padding:20px;color:var(--wds-gray-500);font-size:0.84rem">QR 을 만들지 못했어요. 아래 주소를 복사해 쓰세요.</div>'}
+                <div style="font-size:0.78rem;color:var(--wds-gray-600);word-break:break-all;margin-bottom:12px" id="hostShowQrUrl">${escapeHtml(url)}</div>
+                <div style="font-size:0.76rem;color:var(--wds-gray-500);line-height:1.6;margin-bottom:14px">카메라로 찍으면 이 공연의 예매 페이지가 열려요. 포스터·전단·SNS 에 넣어 쓰세요.<br>(입장할 때 찍는 티켓 QR 과는 다른 것입니다.)</div>
+                <div class="gaa-btn-row" style="justify-content:center">${svg ? `<button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary" onclick="hostShowQrDownload('${jsStr(id)}')">이미지 저장</button>` : ''}
+                <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="hostShowQrCopy('${jsStr(id)}')">주소 복사</button></div></div>`);
+        }
+        async function hostShowQrCopy(id) {
+            const url = `${location.origin}/show/${id}`;
+            try { await navigator.clipboard.writeText(url); showToast('공연 주소가 복사되었습니다.'); } catch (_) { gaaCopySheet(url); }
+        }
+        function hostShowQrDownload(id) {
+            if (typeof qrcode === 'undefined') return;
+            try {
+                const ev = (_hostState.events || []).find(e => e.id === id) || _hostState.attEvent || {};
+                const qr = _showPageQr(`${location.origin}/show/${id}`), n = qr.getModuleCount();
+                const cell = 12, margin = 48, size = n * cell + margin * 2;
+                const canvas = document.createElement('canvas'); canvas.width = size; canvas.height = size + 64;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#111111';
+                for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) if (qr.isDark(r, col)) ctx.fillRect(margin + col * cell, margin + r * cell, cell, cell);
+                ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center';
+                let label = String(ev.title || '공연 예매'); while (label.length > 4 && ctx.measureText(label).width > size - 40) label = label.slice(0, -2) + '…';
+                ctx.fillText(label, size / 2, size + 30);
+                const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'show-qr.png';
+                document.body.appendChild(a); a.click(); a.remove();
+                showToast('QR 이미지가 저장되었습니다.');
+            } catch (_) { showToast('이미지 저장에 실패했습니다. 이 화면을 캡처해주세요.'); }
+        }
+
         const _EV_STATUS_CHIP = {
             published: ['공개중', '#DCFCE7', '#166534'],
             closed: ['예매 마감', '#FEF3C7', '#92400E'],
@@ -1336,6 +1540,7 @@
                 c.innerHTML = `${_hostTabBar()}<p style="text-align:center;padding:40px;color:var(--wds-gray-500)">${escapeHtml(out.message || '불러오지 못했습니다.')}</p>`;
                 return;
             }
+            _hostState.events = out.events || [];
             let html = `
                 ${_hostTabBar()}
                 ${_hostState.isAdmin ? '<div style="margin-bottom:10px"><span class="show-chip" style="background:#DBEAFE;color:#1E40AF">관리자 계정</span></div>' : ''}
@@ -1353,7 +1558,7 @@
                 const s = ev.stats || {};
                 a.taken += s.taken || 0;
                 a.pending += s.pending || 0;
-                a.sales += (s.confirmed || 0) * (ev.price || 0);
+                a.sales += s.sales != null ? s.sales : (s.confirmed || 0) * (ev.price || 0);
                 return a;
             }, { taken: 0, pending: 0, sales: 0 });
             if (out.events.length) {
@@ -1370,7 +1575,7 @@
                 const chip = (ended && ev.status !== 'hidden') ? ['공연 종료', 'var(--wds-gray-100)', 'var(--wds-gray-500)'] : (_EV_STATUS_CHIP[ev.status] || _EV_STATUS_CHIP.hidden);
                 const s = ev.stats || { taken: 0, pending: 0, confirmed: 0, checked_in: 0 };
                 const pct = ev.capacity ? Math.min(100, Math.round((s.taken || 0) / ev.capacity * 100)) : 0;
-                const sales = (s.confirmed || 0) * (ev.price || 0);
+                const sales = s.sales != null ? s.sales : (s.confirmed || 0) * (ev.price || 0);
                 const toggle = ended ? '' : ev.status === 'published'
                     ? _hbtn('마감', `hostSetEventStatus('${jsStr(ev.id)}','closed')`, '#92400E', '#F3D9A4')
                     : _hbtn('오픈', `hostSetEventStatus('${jsStr(ev.id)}','published')`, '#166534', '#B7E4C7');
@@ -1400,10 +1605,11 @@
                         <div style="height:100%;width:${pct}%;background:${pct >= 100 ? '#EF4444' : 'var(--wds-primary)'}"></div>
                     </div>
                     <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:0.78rem;color:var(--wds-gray-700)">
-                        ${ev.price > 0 ? `확정 매출 <strong style="color:var(--wds-black)">₩${sales.toLocaleString()}</strong>` : '무료 공연'}
+                        ${_evAnyPaid(ev) ? `확정 매출 <strong style="color:var(--wds-black)">₩${sales.toLocaleString()}</strong>` : '무료 공연'}
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
                         ${_hbtn('바로가기', `showShowsSection(['${jsStr(ev.id)}'])`, 'var(--wds-gray-700)', 'var(--wds-gray-300)')}
+                        ${ev.status !== 'hidden' ? _hbtn('홍보 QR', `hostShowQr('${jsStr(ev.id)}')`, 'var(--wds-gray-700)', 'var(--wds-gray-300)') : ''}
                         ${toggle}
                         <button class="gaa-btn gaa-btn-sm gaa-btn-primary" onclick="renderHostAttendees('${jsStr(ev.id)}')">예매자 관리</button>
                         ${_hbtn('수정', `hostEditEvent('${jsStr(ev.id)}')`, 'var(--wds-gray-700)', 'var(--wds-gray-300)')}
@@ -1581,6 +1787,11 @@
                     <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:5px;line-height:1.5">설정하면 그 전에는 '오픈 예정'으로 표시되고 예매가 안 됩니다. 비워두면 공개 즉시 예매 가능합니다.</div>
                 </div>
                 <div class="perf-form-group">
+                    <label class="perf-form-label">예매 마감 일시 (선택)</label>
+                    <input type="datetime-local" class="perf-form-input" id="evSalesClose" value="${_isoToLocalInput(ev?.sales_close_at)}">
+                    <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:5px;line-height:1.5">설정하면 그 시각부터 '예매 마감'으로 바뀌어요. 비워두면 공연 시작 전까지 예매를 받아요.</div>
+                </div>
+                <div class="perf-form-group">
                     <label class="perf-form-label">장소 *</label>
                     <div style="display:flex;gap:8px">
                         <input type="text" class="perf-form-input" id="evVenue" maxlength="120" placeholder="장소 이름 (검색 또는 직접 입력)" style="flex:1" value="${escapeHtml(ev?.venue || '게더 올 어라운드')}" oninput="_hostVenueTyped(this)">
@@ -1619,6 +1830,12 @@
                     </div>
                 </div>
                 <div class="perf-form-group">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><label class="perf-form-label" style="margin:0">티켓 종류 나누기 (선택 · 최대 6개)</label>
+                        <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" id="evTypeAddBtn" onclick="addEvTypeRow()">+ 종류 추가</button></div>
+                    <div style="font-size:0.74rem;color:var(--wds-gray-500);margin:4px 0 8px;line-height:1.5">얼리버드·일반·현장처럼 가격을 나눠 팔 때만 넣으세요. 종류를 넣으면 위의 1매 가격 대신 종류별 가격으로 팔아요. 수량을 비우면 정원 안에서 제한이 없고, 판매 종료를 비우면 예매 마감까지 팔아요.</div>
+                    <div id="evTypeList"></div>
+                </div>
+                <div class="perf-form-group">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><label class="perf-form-label" style="margin:0">공연 소개 *</label>
                         <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" id="evDescTplBtn" onclick="evDescTemplate()">기본 틀 넣기</button></div>
                     <div style="font-size:0.74rem;color:var(--wds-gray-500);margin:4px 0 6px;line-height:1.5">[기본 틀 넣기]를 누르면 소개·공연 안내·공연팀·셋리스트·관람 안내 순서의 틀이 들어가요. 위에 적은 일시·장소·가격은 자동으로 채워져요.</div>
@@ -1643,6 +1860,37 @@
                 <div id="evFormResult" style="font-size:0.86rem;text-align:center;min-height:22px;padding:2px 0;color:#e74c3c"></div>
                 <button class="gaa-btn gaa-btn-block gaa-btn-primary" id="evSaveBtn" onclick="saveHostEvent(${ev ? `'${jsStr(ev.id)}'` : 'null'})">${ev ? '수정 저장' : '공연 등록'}</button>`;
             _evQuestionsOf(ev).forEach(q => addEvQuestionRow(q)); // 기존 질문 프리필
+            _evTypes(ev).forEach(t => addEvTypeRow(t));           // 기존 티켓 종류
+        }
+
+        // 티켓 종류 입력 줄(최대 6개) — 이름·가격 / 수량·판매 종료
+        function addEvTypeRow(t) {
+            const list = document.getElementById('evTypeList'); if (!list) return;
+            if (list.children.length >= 6) { showToast('티켓 종류는 최대 6개까지입니다.'); return; }
+            const row = document.createElement('div');
+            row.className = 'ev-type-row';
+            row.dataset.id = (t && t.id) || '';
+            row.innerHTML = `<div class="ev-type-l1">
+                    <input type="text" class="perf-form-input ev-type-name" maxlength="20" placeholder="이름 (예: 얼리버드)">
+                    <input type="text" inputmode="numeric" class="perf-form-input ev-type-price" placeholder="가격 (원)" oninput="_fmtCommaInput(this)">
+                    <button class="gaa-btn gaa-btn-sm gaa-btn-danger" type="button" onclick="this.closest('.ev-type-row').remove()" title="종류 삭제">✕</button></div>
+                <div class="ev-type-l2">
+                    <label>수량<input type="number" class="perf-form-input ev-type-limit" min="1" max="1000" placeholder="제한 없음"></label>
+                    <label>판매 종료<input type="datetime-local" class="perf-form-input ev-type-until"></label></div>`;
+            row.querySelector('.ev-type-name').value = (t && t.name) || '';
+            row.querySelector('.ev-type-price').value = t && t.price != null ? Number(t.price).toLocaleString() : '';
+            row.querySelector('.ev-type-limit').value = t && t.limit != null ? t.limit : '';
+            row.querySelector('.ev-type-until').value = t && t.until ? _isoToLocalInput(t.until) : '';
+            list.appendChild(row);
+        }
+        function _evTypeRows() {
+            return [...document.querySelectorAll('#evTypeList .ev-type-row')].map(r => {
+                const until = r.querySelector('.ev-type-until')?.value || '';
+                const lim = r.querySelector('.ev-type-limit')?.value || '';
+                return { id: r.dataset.id || '', name: r.querySelector('.ev-type-name')?.value.trim() || '',
+                    price: parseInt((r.querySelector('.ev-type-price')?.value || '').replace(/[^\d]/g, ''), 10) || 0,
+                    limit: lim === '' ? null : parseInt(lim, 10), until: until ? new Date(until).toISOString() : null };
+            }).filter(x => x.name);
         }
 
         // 공연의 질문 배열 — 신형 booking_questions 우선, 구형 단일 컬럼 폴백
@@ -1784,8 +2032,22 @@
                 if (d >= startsAt) { showErr('예매 오픈 일시는 공연 일시보다 앞서야 합니다.'); return; }
                 salesOpenAt = d.toISOString();
             }
+            const closeLocal = document.getElementById('evSalesClose')?.value;
+            let salesCloseAt = null;
+            if (closeLocal) {
+                const d = new Date(closeLocal);
+                if (isNaN(d)) { showErr('예매 마감 일시를 확인해주세요.'); return; }
+                if (d > startsAt) { showErr('예매 마감 일시는 공연 일시보다 늦을 수 없습니다.'); return; }
+                if (salesOpenAt && d <= new Date(salesOpenAt)) { showErr('예매 마감 일시는 예매 오픈 일시보다 뒤여야 합니다.'); return; }
+                salesCloseAt = d.toISOString();
+            }
             if (!Number.isInteger(capacity) || capacity < 1 || capacity > 1000) { showErr('정원은 1~1000명 사이여야 합니다.'); return; }
-            if (paid && price < 1000) { showErr('유료 공연 가격은 1,000원 이상이어야 합니다.'); return; }
+            const ticketTypes = _evTypeRows();
+            if (new Set(ticketTypes.map(t => t.name)).size !== ticketTypes.length) { showErr('티켓 종류 이름이 겹칩니다.'); return; }
+            if (ticketTypes.some(t => t.limit != null && !(t.limit >= 1 && t.limit <= 1000))) { showErr('티켓 종류의 수량은 1~1000 사이여야 합니다.'); return; }
+            if (ticketTypes.some(t => t.price > 0 && t.price < 1000)) { showErr('유료 티켓의 가격은 1,000원 이상이어야 합니다.'); return; }
+            if (ticketTypes.some(t => t.price > 0) && !paid) { showErr('유료 티켓 종류가 있어요. 위 티켓 가격에서 「유료」를 고르고 입금 계좌를 적어주세요.'); return; }
+            if (!ticketTypes.length && paid && price < 1000) { showErr('유료 공연 가격은 1,000원 이상이어야 합니다.'); return; }
             // 검색으로 고른 장소(이름이 그대로면)만 좌표 저장 — 직접 입력·수정 시 좌표 제거
             const pick = (_hostState.venuePick && _hostState.venuePick.name === venue) ? _hostState.venuePick : null;
             const booking_questions = [...document.querySelectorAll('#evQList .ev-q-row')]
@@ -1795,7 +2057,7 @@
             const addrTyped = document.getElementById('evVenueDetail')?.value.trim() || '';
             const event = { title, starts_at: startsAt.toISOString(), venue, capacity, price,
                 max_per_booking: maxPer, description: desc, bank_info: bank, poster_url: _hostState.posterUrl || '',
-                booking_questions, sales_open_at: salesOpenAt,
+                booking_questions, sales_open_at: salesOpenAt, sales_close_at: salesCloseAt, ticket_types: ticketTypes,
                 venue_address: addrTyped || (pick ? pick.address : null),
                 venue_lat: pick ? pick.lat : null,
                 venue_lng: pick ? pick.lng : null };
@@ -1860,7 +2122,74 @@
             _hostState.attendees = out.tickets;
             _hostState.attCoTeams = out.co_teams || [];
             _hostState.attIsHostTeam = !!out.is_host_team;
+            _hostState.promos = null; _hostState.promoOpen = false;
             _renderAttendeeList();
+            hostLoadPromos(eventId);
+        }
+
+        // ── 초대·할인 코드 관리(2026-12-31) — 예매자 관리 화면의 접힌 상자. 목록은 _hostState.promos(검색으로 다시 그려도 유지)
+        function _hostPromoBoxHTML(ev) {
+            const ps = _hostState.promos, id = jsStr(ev.id);
+            const fmtExp = (iso) => iso ? `${_showDateStr(iso)}까지` : '';
+            const rows = !ps ? '<div class="host-promo-row"><span class="m">불러오는 중…</span></div>'
+                : _hostState.promoNotReady ? '<div class="host-promo-row"><span class="m">이 기능은 아직 준비 중입니다.</span></div>'
+                : !ps.length ? '<div class="host-promo-row"><span class="m">아직 만든 코드가 없어요.</span></div>'
+                : ps.map(p => `<div class="host-promo-row"><code>${escapeHtml(p.code)}</code><b>${escapeHtml(p.label)}</b><span class="m">${p.used}매 사용${p.max_uses != null ? ` / ${p.max_uses}매` : ''}${p.expires_at ? ' · ' + fmtExp(p.expires_at) : ''}${p.memo ? ' · ' + escapeHtml(p.memo) : ''}</span>
+                    <button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="hostPromoCopy('${jsStr(p.code)}')">복사</button><button type="button" class="gaa-btn gaa-btn-xs gaa-btn-ghost-danger" onclick="hostPromoDelete('${id}','${jsStr(p.id)}','${jsStr(p.code)}')">삭제</button></div>`).join('');
+            return `<details class="host-promo" id="hostPromoBox"${_hostState.promoOpen ? ' open' : ''} ontoggle="_hostState.promoOpen=this.open">
+                <summary>초대·할인 코드${ps && ps.length ? ` ${ps.length}개` : ''}</summary>
+                <div id="hostPromoList">${rows}</div>
+                ${_hostState.promoNotReady ? '' : `<div class="host-promo-form">
+                    <select class="perf-form-input" id="promoKind" onchange="document.getElementById('promoValue').style.display=this.value==='free'?'none':''"><option value="free">초대권 (무료)</option><option value="percent">% 할인</option><option value="amount">금액 할인</option></select>
+                    <input type="number" class="perf-form-input" id="promoValue" min="1" placeholder="할인 값 (%, 원)" style="display:none">
+                    <input type="text" class="perf-form-input" id="promoCode" maxlength="16" placeholder="코드 (비우면 자동)" style="text-transform:uppercase">
+                    <input type="number" class="perf-form-input" id="promoMax" min="1" max="1000" placeholder="사용 가능 매수 (비우면 무제한)">
+                    <input type="text" class="perf-form-input full" id="promoMemo" maxlength="60" placeholder="메모 (예: 지인 초대)">
+                    <div class="full" id="promoResult" style="font-size:0.82rem;min-height:18px;color:#e74c3c"></div>
+                    <button type="button" class="gaa-btn gaa-btn-sm gaa-btn-primary full" id="promoAddBtn" onclick="hostPromoCreate('${id}')">코드 만들기</button>
+                </div>
+                <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:8px;line-height:1.6">관객이 예매할 때 「초대·할인 코드」 칸에 넣어요. 초대권은 입금 없이 바로 확정돼요. 사용 가능 매수는 이 코드로 예매할 수 있는 티켓 수예요.</div>`}
+            </details>`;
+        }
+        function _hostPromoRedraw() {
+            const box = document.getElementById('hostPromoBox'), ev = _hostState.attEvent;
+            if (box && ev) box.outerHTML = _hostPromoBoxHTML(ev);
+        }
+        async function hostLoadPromos(eventId) {
+            const out = await eventApi({ action: 'list_promos', kakao_token: _hostState.token, event_id: eventId });
+            if (_hostState.curEventId !== eventId) return;
+            _hostState.promos = out.ok ? (out.promos || []) : [];
+            _hostState.promoNotReady = !!(out.ok && out.not_ready);
+            _hostPromoRedraw();
+        }
+        async function hostPromoCreate(eventId) {
+            const res = document.getElementById('promoResult'), btn = document.getElementById('promoAddBtn');
+            const kind = document.getElementById('promoKind')?.value || 'free';
+            const value = parseInt(document.getElementById('promoValue')?.value, 10);
+            if (res) res.textContent = '';
+            if (kind === 'percent' && !(value >= 1 && value <= 100)) { if (res) res.textContent = '할인율은 1~100 사이로 적어주세요.'; return; }
+            if (kind === 'amount' && !(value >= 100)) { if (res) res.textContent = '할인 금액을 적어주세요. (100원 이상)'; return; }
+            if (btn) btn.disabled = true;
+            try {
+                const out = await eventApi({ action: 'create_promo', kakao_token: _hostState.token, event_id: eventId, kind, value: kind === 'free' ? 0 : value,
+                    code: (document.getElementById('promoCode')?.value || '').trim(), max_uses: document.getElementById('promoMax')?.value || null,
+                    memo: document.getElementById('promoMemo')?.value || '' });
+                if (!out.ok) { if (res) res.textContent = out.message || '코드를 만들지 못했습니다.'; return; }
+                (_hostState.promos = _hostState.promos || []).push(out.promo);
+                _hostState.promoOpen = true;
+                _hostPromoRedraw();
+                showToast(`코드 ${out.promo.code} 를 만들었어요.`);
+            } finally { if (btn) btn.disabled = false; }
+        }
+        async function hostPromoDelete(eventId, promoId, code) {
+            if (!confirm(`코드 ${code} 를 지울까요? 이미 이 코드로 예매한 티켓은 그대로 남아요.`)) return;
+            const out = await eventApi({ action: 'delete_promo', kakao_token: _hostState.token, event_id: eventId, promo_id: promoId });
+            if (!out.ok) { showToast(out.message || '지우지 못했습니다.'); return; }
+            _hostState.promos = (_hostState.promos || []).filter(p => p.id !== promoId);
+            _hostPromoRedraw();
+        }
+        async function hostPromoCopy(code) {
+            try { await navigator.clipboard.writeText(code); showToast('코드가 복사되었습니다.'); } catch (_) { gaaCopySheet(code, '코드'); }
         }
 
         // 공연 공동 관리팀 초대 — 6자리 초대 코드 생성 (받는 팀 소유자가 코드 입력 또는 링크로 수락)
@@ -1960,7 +2289,8 @@
                         ${_TICKET_STATUS_CHIP(t)}
                         <span style="font-size:0.9rem;font-weight:700;color:var(--wds-black)">${escapeHtml(t.buyer_name)}</span>
                         ${t.transferred_from_name ? _showChip('양도받음 · 원예매 ' + escapeHtml(t.transferred_from_name), '#F1ECFF', '#6B4FD8') : ''}${t.status === 'cancelled' && t.transferred_at ? _showChip('양도로 종료', '#F1ECFF', '#6B4FD8') : ''}
-                        <span style="font-size:0.8rem;color:var(--wds-gray-700)">${t.qty}매 · <span style="letter-spacing:0.12em">${escapeHtml(t.code)}</span></span>
+                        ${t.type_name ? _showChip(escapeHtml(t.type_name), 'var(--wds-gray-100)', 'var(--wds-gray-700)') : ''}${t.promo_code ? _showChip('코드 ' + escapeHtml(t.promo_code), '#FEF3C7', '#92400E') : ''}
+                        <span style="font-size:0.8rem;color:var(--wds-gray-700)">${t.qty}매${_ticketUnit(t, ev) > 0 || t.unit_price != null ? ` · ${_won(_ticketUnit(t, ev) * t.qty)}` : ''} · <span style="letter-spacing:0.12em">${escapeHtml(t.code)}</span></span>
                         <a href="tel:${t.buyer_phone}" style="margin-left:auto;font-size:0.8rem;color:var(--wds-gray-700);text-decoration:none">📞 ${phone}</a>
                     </div>
                     ${t.answer ? `<div style="font-size:0.78rem;color:var(--wds-gray-700);background:var(--wds-gray-100);border-radius:8px;padding:6px 9px;margin-top:8px;line-height:1.6">${_answerHTML(t.answer)}</div>` : ''}
@@ -1984,6 +2314,7 @@
                     ${_hostState.attIsHostTeam ? `<button class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="hostEventInvite('${jsStr(ev.id)}')">+ 팀 초대</button>` : ''}
                 </div>
                 <div id="coInviteBox"></div>
+                ${_hostPromoBoxHTML(ev)}
                 <div style="font-size:0.76rem;color:var(--wds-gray-500);margin-bottom:12px;line-height:1.6">공연 당일: 관객의 QR을 <strong>폰 기본 카메라</strong>로 스캔하면 자동 체크인됩니다. QR이 안 되면 아래 검색창에 예매번호를 입력해 [체크인]을 눌러주세요.</div>
                 <input type="text" class="perf-form-input" placeholder="이름 / 예매번호 / 전화번호 검색" value="${escapeHtml(_hostState.attQuery || '')}"
                     oninput="_hostState.attQuery=this.value;_renderAttendeeList();requestAnimationFrame(()=>{const i=document.querySelector('#host-container input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}})" style="margin-bottom:12px">
@@ -2011,7 +2342,7 @@
                 return { t, ansCells: qCols.map(q => ansMap[q] || ''), etc: etc.join(' | ') };
             });
             const hasEtc = perTicket.some(x => x.etc);
-            const heads = ['이름', '연락처', '티켓번호', '상태', '체크인 시각', ...qCols, ...(hasEtc ? ['기타 답변'] : []), '예매번호', '매수', '예매 일시'];
+            const heads = ['이름', '연락처', '티켓번호', '상태', '체크인 시각', ...qCols, ...(hasEtc ? ['기타 답변'] : []), '예매번호', '매수', '티켓 종류', '1매 금액', '코드', '예매 일시'];
             const act = list.filter(t => t.status !== 'cancelled');
             const sum = {
                 taken: act.reduce((n, t) => n + t.qty, 0),
@@ -2036,7 +2367,7 @@
                     const st = (t.status === 'cancelled' || s.cancelled_at) ? '취소'
                         : s.checked_in_at ? '입장 완료' : (stName[t.status] || t.status);
                     const cells = [t.buyer_name, fmtPhone(t.buyer_phone), s.code, st, fmtDt(s.checked_in_at),
-                        ...ansCells, ...(hasEtc ? [etc] : []), t.code, t.qty, fmtDt(t.created_at)];
+                        ...ansCells, ...(hasEtc ? [etc] : []), t.code, t.qty, t.type_name || '', _ticketUnit(t, ev), t.promo_code || '', fmtDt(t.created_at)];
                     const rowStyle = st === '취소' ? 'color:#999999' : (idx % 2 ? 'background:#F5F6F8' : '');
                     body += `<tr style="${rowStyle}">` + cells.map((v, ci) => {
                         const extra = heads[ci] === '상태' ? ';text-align:center;' + (ST_STYLE[st] || '')

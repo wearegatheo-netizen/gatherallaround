@@ -84,7 +84,7 @@ const TICKET = (over = {}) => ({
 {
   let sentCode = null, seatStore = [];
   mockFetch([
-    ['events?id=eq.' + EV_ID + '&select=starts_at', { body: [{ starts_at: FUTURE }] }],
+    ['events?id=eq.' + EV_ID, { body: [{ starts_at: FUTURE }] }],
     ['rpc/book_event_ticket', { method: 'POST', body: (rec) => {
       sentCode = JSON.parse(rec.body).p_code;
       return { ok: true, ticket: { id: TK_ID, code: sentCode, qty: 2, status: 'pending_payment' }, event: { id: EV_ID, price: 15000 } };
@@ -780,6 +780,104 @@ const EVENT_ROW = (over = {}) => ({ id: EV_ID, host_id: HOST_ID, host_name: '밴
   chk('cancel: 양도받은 예매 → 409 transferred', (await (await run({ action: 'cancel', code: 'ABCXYZ', phone: '01099998888' })).json()).error === 'transferred');
   mockFetch([ticketLookup({ buyer_phone: '01099998888' }), seatsGet([SEATS2[0], { ...SEATS2[1], transferred_from_name: '홍길동' }])]);
   chk('cancel: 합쳐진 양도 좌석이 포함된 예매 → 409 transferred', (await (await run({ action: 'cancel', code: 'ABCXYZ', phone: '01099998888' })).json()).error === 'transferred');
+}
+
+// ── 14. 티켓 종류 · 초대/할인 코드 · 예매 마감 시각(2026-12-31)
+{
+  const TYPES = [{ id: 'early1', name: '얼리버드', price: 10000, limit: 2, until: null }, { id: 'gen001', name: '일반', price: 15000, limit: null, until: null }];
+  const okTicket = { ok: true, ticket: { id: TK_ID, code: 'ABCXYZ', qty: 1, status: 'pending_payment', unit_price: 7500, type_id: 'gen001', promo_code: 'HALF50' }, event: { id: EV_ID, price: 10000 } };
+  const seatRoutes = [['event_ticket_seats?ticket_id=', { method: 'GET', body: [{ code: 'ABCXYZ', seat_no: 1 }] }]];
+  mockFetch([['events?id=eq.' + EV_ID, { body: [{ starts_at: FUTURE, ticket_types: TYPES }] }], ['rpc/book_event_ticket_v2', { method: 'POST', body: okTicket }], ...seatRoutes]);
+  let r = await run({ action: 'book', event_id: EV_ID, name: 'a', phone: '01012345678', qty: 1, type_id: 'gen001', promo: ' half50 ' });
+  let j = await r.json();
+  let sent = JSON.parse(calls.find(c => c.url.includes('rpc/book_event_ticket_v2')).body);
+  chk('book: 종류·코드를 새 예매 함수에 넘김(코드는 대문자) + 응답 그대로', j.ok && sent.p_type_id === 'gen001' && sent.p_promo === 'HALF50' && j.ticket.unit_price === 7500 && !calls.some(c => /rpc\/book_event_ticket$/.test(c.url)), JSON.stringify(sent));
+
+  mockFetch([['events?id=eq.' + EV_ID, { body: [{ starts_at: FUTURE }] }], ['rpc/book_event_ticket_v2', { method: 'POST', status: 404, body: { code: 'PGRST202' } }],
+    ['rpc/book_event_ticket', { method: 'POST', body: { ok: true, ticket: { id: TK_ID, code: 'ABCXYZ', qty: 1, status: 'confirmed' }, event: {} } }], ...seatRoutes]);
+  j = await (await run({ action: 'book', event_id: EV_ID, name: 'a', phone: '01012345678', qty: 1 })).json();
+  chk('book: 새 함수가 없는 DB — 종류·코드 없는 예매는 종전 함수로', j.ok === true && calls.some(c => /rpc\/book_event_ticket$/.test(c.url)));
+  mockFetch([['events?id=eq.' + EV_ID, { body: [{ starts_at: FUTURE }] }], ['rpc/book_event_ticket_v2', { method: 'POST', status: 404, body: { code: 'PGRST202' } }]]);
+  r = await run({ action: 'book', event_id: EV_ID, name: 'a', phone: '01012345678', qty: 1, promo: 'HALF50' });
+  chk('book: 새 함수가 없는 DB — 코드를 쓴 예매는 준비 중 안내(종전 함수로 정가 예매하지 않음)', r.status === 409 && (await r.json()).error === 'not_ready' && !calls.some(c => /rpc\/book_event_ticket$/.test(c.url)));
+
+  mockFetch([['events?id=eq.' + EV_ID, { body: [{ starts_at: FUTURE, sales_close_at: PAST }] }]]);
+  r = await run({ action: 'book', event_id: EV_ID, name: 'a', phone: '01012345678', qty: 1 });
+  chk('book: 예매 마감 시각이 지나면 409 sales_closed(예매 함수 호출 없음)', r.status === 409 && (await r.json()).error === 'sales_closed' && !calls.some(c => c.url.includes('rpc/')));
+  mockFetch([]);
+  r = await run({ action: 'book', event_id: EV_ID, name: 'a', phone: '01012345678', qty: 1, promo: '!!' });
+  chk('book: 형식이 틀린 코드 → 400 bad_promo', r.status === 400 && (await r.json()).error === 'bad_promo');
+  for (const [err, st, word] of [['type_sold_out', 409, '2매만'], ['promo_used_up', 409, '1매까지'], ['need_type', 400, '종류'], ['type_closed', 409, '끝났']]) {
+    mockFetch([['events?id=', { body: [] }], ['rpc/', { method: 'POST', body: { ok: false, error: err, remaining: err === 'type_sold_out' ? 2 : 1 } }]]);
+    r = await run({ action: 'book', event_id: EV_ID, name: 'a', phone: '01012345678', qty: 3 }); j = await r.json();
+    chk(`book: ${err} → ${st} + 안내`, r.status === st && j.error === err && j.message.includes(word), j.message);
+  }
+
+  // 코드 확인(공개)
+  mockFetch([['event_promos?event_id=', { body: [{ code: 'HALF50', kind: 'percent', value: 50, max_uses: 3, expires_at: null }] }], ['event_tickets?event_id=', { body: [{ qty: 2 }] }]]);
+  j = await (await run({ action: 'promo_check', event_id: EV_ID, code: 'half50' })).json();
+  chk('promo_check: 할인 내용·남은 매수', j.ok && j.promo.code === 'HALF50' && j.promo.label === '50% 할인' && j.promo.remaining === 1, JSON.stringify(j));
+  mockFetch([['event_promos?event_id=', { body: [{ code: 'INVITE', kind: 'free', value: 0, max_uses: 1, expires_at: null }] }], ['event_tickets?event_id=', { body: [{ qty: 1 }] }]]);
+  r = await run({ action: 'promo_check', event_id: EV_ID, code: 'INVITE' });
+  chk('promo_check: 다 쓴 코드 409', r.status === 409 && (await r.json()).error === 'promo_used_up');
+  mockFetch([['event_promos?event_id=', { body: [{ code: 'OLD111', kind: 'amount', value: 1000, max_uses: null, expires_at: PAST }] }]]);
+  r = await run({ action: 'promo_check', event_id: EV_ID, code: 'OLD111' });
+  chk('promo_check: 기한 지난 코드 409', r.status === 409 && (await r.json()).error === 'promo_expired');
+  mockFetch([['event_promos?event_id=', { body: [] }]]);
+  r = await run({ action: 'promo_check', event_id: EV_ID, code: 'NOPE00' });
+  chk('promo_check: 없는 코드 404(공연·코드 조합만 조회)', r.status === 404 && calls[0].url.includes('code=eq.NOPE00') && calls[0].url.includes(EV_ID));
+
+  // 공연 등록: 종류·마감 시각
+  const HOST = '33333333-3333-4333-8333-333333333333';
+  const KAPI = ['kapi.kakao.com', { body: { id: 777, properties: { nickname: '닉' } } }];
+  const MEM = ['event_host_members?', { body: [{ host_id: HOST, kakao_id: '777', role: 'owner' }] }];
+  const TEAMROW = [`event_hosts?id=eq.${HOST}`, { body: [{ id: HOST, name: '팀', bank_info: '토스 1' }] }];
+  const base = { title: '공연', venue: '게더', starts_at: FUTURE, capacity: 40, price: 0, max_per_booking: 4, description: '<p>소개</p>' };
+  let posted = null;
+  mockFetch([KAPI, MEM, TEAMROW, ['events', { method: 'POST', body: (rec) => { posted = JSON.parse(rec.body); return [{ id: EV_ID, ...posted }]; } }]]);
+  j = await (await run({ action: 'create_event', kakao_token: 't', host_id: HOST, event: { ...base,
+    sales_close_at: new Date(Date.now() + 5 * 86400e3).toISOString(),
+    ticket_types: [{ name: ' 얼리버드 ', price: '10000', limit: '20', until: '' }, { id: 'gen001', name: '일반', price: 15000 }, { name: '', price: 1 }] } })).json();
+  chk('create_event: 종류 정리(빈 이름 제외·id 발급) + 가격은 최저가 + 유료 종류면 팀 계좌', j.ok && posted.ticket_types.length === 2 && /^t[a-z0-9]+$/.test(posted.ticket_types[0].id)
+    && posted.ticket_types[0].name === '얼리버드' && posted.ticket_types[0].limit === 20 && posted.ticket_types[1].id === 'gen001' && posted.ticket_types[1].limit === null
+    && posted.price === 10000 && posted.bank_info === '토스 1' && !!posted.sales_close_at, JSON.stringify(posted).slice(0, 260));
+  mockFetch([KAPI, MEM, TEAMROW]);
+  r = await run({ action: 'create_event', kakao_token: 't', host_id: HOST, event: { ...base, sales_close_at: new Date(Date.now() + 9 * 86400e3).toISOString() } });
+  chk('create_event: 예매 마감이 공연보다 늦으면 400', r.status === 400 && (await r.json()).error === 'bad_sales_close');
+  mockFetch([KAPI, MEM, TEAMROW]);
+  r = await run({ action: 'create_event', kakao_token: 't', host_id: HOST, event: { ...base, ticket_types: [{ name: 'A', price: 1 }, { name: 'A', price: 2 }] } });
+  chk('create_event: 종류 이름이 겹치면 400', r.status === 400 && /겹칩니다/.test((await r.json()).message));
+  // 새 칸이 없는 DB: 빈 값이면 빼고 저장 / 값이 있으면 준비 중
+  let n = 0, second = null;
+  mockFetch([KAPI, MEM, TEAMROW, ['events', { method: 'POST', status: () => 0, body: (rec) => { n++; second = JSON.parse(rec.body); return [{ id: EV_ID }]; } }]]);
+  globalThis.fetch = ((orig) => async (url, opts = {}) => {
+    if (String(url).endsWith('/events') && opts.method === 'POST') { n++; const b = JSON.parse(opts.body); if ('ticket_types' in b || 'sales_close_at' in b) return new Response(JSON.stringify({ code: 'PGRST204', message: "Could not find the 'sales_close_at' column of 'events' in the schema cache" }), { status: 400 }); second = b; return new Response(JSON.stringify([{ id: EV_ID }]), { status: 201 }); }
+    return orig(url, opts);
+  })(globalThis.fetch);
+  j = await (await run({ action: 'create_event', kakao_token: 't', host_id: HOST, event: { ...base, sales_close_at: null, ticket_types: [] } })).json();
+  chk('create_event: 새 칸이 없는 DB — 빈 값이면 그 칸을 빼고 저장', j.ok === true && second && !('ticket_types' in second) && !('sales_close_at' in second) && second.title === '공연');
+  r = await run({ action: 'create_event', kakao_token: 't', host_id: HOST, event: { ...base, ticket_types: [{ name: '일반', price: 0 }] } });
+  chk('create_event: 새 칸이 없는 DB — 종류를 넣었으면 준비 중 안내(조용히 버리지 않음)', r.status === 409 && (await r.json()).error === 'not_ready');
+
+  // 코드 관리(호스트)
+  const EVROW = [`events?id=eq.${EV_ID}`, { body: [{ id: EV_ID, host_id: HOST, title: 'x' }] }];
+  let made = null;
+  mockFetch([KAPI_OK, ['events?id=eq.', { body: [EVENT_ROW()] }], MEMBERSHIP('member'), ['event_promos', { method: 'POST', body: (rec) => { made = JSON.parse(rec.body); return [{ id: '44444444-4444-4444-8444-444444444444', ...made }]; } }]]);
+  j = await (await run({ action: 'create_promo', kakao_token: 't', event_id: EV_ID, kind: 'percent', value: 30, code: ' friend30 ', max_uses: '5', memo: '지인' })).json();
+  chk('create_promo: 코드 대문자·할인·매수 저장', j.ok && made.code === 'FRIEND30' && made.kind === 'percent' && made.value === 30 && made.max_uses === 5 && j.promo.label === '30% 할인', JSON.stringify(made));
+  mockFetch([KAPI_OK, ['events?id=eq.', { body: [EVENT_ROW()] }], MEMBERSHIP('member'), ['event_promos', { method: 'POST', body: (rec) => { made = JSON.parse(rec.body); return [{ id: 'x', ...made }]; } }]]);
+  j = await (await run({ action: 'create_promo', kakao_token: 't', event_id: EV_ID, kind: 'free' })).json();
+  chk('create_promo: 초대권은 코드 자동 발급(6자리)·값 0', j.ok && /^[A-Z0-9]{6}$/.test(made.code) && made.value === 0 && j.promo.label === '초대권 (무료)');
+  mockFetch([KAPI_OK, ['events?id=eq.', { body: [EVENT_ROW()] }], MEMBERSHIP('member')]);
+  r = await run({ action: 'create_promo', kakao_token: 't', event_id: EV_ID, kind: 'percent', value: 150 });
+  chk('create_promo: 할인율 범위 밖 400', r.status === 400);
+  mockFetch([KAPI_OK, ['events?id=eq.', { body: [EVENT_ROW()] }], MEMBERSHIP('member'), ['event_promos?event_id=', { body: [{ id: 'p1', code: 'HALF50', kind: 'percent', value: 50, max_uses: 3 }] }],
+    ['event_tickets?event_id=', { body: [{ promo_code: 'HALF50', qty: 2 }] }]]);
+  j = await (await run({ action: 'list_promos', kakao_token: 't', event_id: EV_ID })).json();
+  chk('list_promos: 쓴 매수 포함', j.ok && j.promos[0].used === 2 && j.promos[0].label === '50% 할인');
+  mockFetch([KAPI_OK, ['events?id=eq.', { body: [EVENT_ROW()] }], MEMBERSHIP(null), ['event_co_teams', { body: [] }]]);
+  r = await run({ action: 'list_promos', kakao_token: 't', event_id: EV_ID });
+  chk('list_promos: 이 공연의 호스트가 아니면 거부', r.status === 403 || r.status === 404, String(r.status));
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

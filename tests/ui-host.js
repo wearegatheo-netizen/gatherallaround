@@ -56,6 +56,7 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
     window.fetch = (url, opts) => {
       if (String(url) === '/event-api') {
         window.__apiCalls.push(JSON.parse(opts.body));
+        if (JSON.parse(opts.body).action === 'list_promos') return Promise.resolve(new Response(JSON.stringify({ ok: true, promos: window.__promos || [] }), { status: 200 })); // 예매자 관리 진입 때의 코드 목록 — 큐를 쓰지 않는다
         const resp = window.__apiQueue.shift() || { ok: false, error: 'no-mock', message: 'no mock: ' + JSON.parse(opts.body).action };
         return Promise.resolve(new Response(JSON.stringify(resp), { status: 200 }));
       }
@@ -208,6 +209,11 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
       keep.forEach(([id, v]) => set(id, v || '')); el.innerHTML = before; return { btn: !!document.getElementById('evDescTplBtn'), txt, heads, subs, h1, hr, hrKept: /<hr/.test(clean) && /<h1>/.test(clean) && /<ol>/.test(clean), cleanOk: /<h3>/.test(clean) && /<li>/.test(clean) }; });
     chk('공연 소개 [기본 틀 넣기]: 공연 안내·공연팀·SET LIST·관람 안내 + 폼의 일시·장소·가격 채움 + 저장 살균 뒤에도 제목·목록 유지', t.btn && t.heads === '공연 안내|공연팀|SET LIST|관람 안내' && t.h1 === 1 && t.hr === 4 && t.hrKept && t.subs.includes('예매 · 입장') && t.subs.includes('오시는 길 · 주차') && t.txt.includes('2099년 12월 24일') && t.txt.includes('19시 30분') && t.txt.includes('클럽 테스트') && t.txt.includes('15,000원') && t.txt.includes('키보드 OOO') && t.txt.includes('QR 코드') && t.txt.includes('안내된 계좌로 입금') && t.txt.includes('공영주차장') && t.txt.includes('「클럽 테스트」') && t.cleanOk, JSON.stringify({ heads: t.heads, c: t.cleanOk, h1: t.h1, hr: t.hr, k: t.hrKept, subs: t.subs, x: t.txt.slice(0, 120) }));
   }
+  // 티켓 종류 · 예매 마감 시각(2026-12-31)
+  await p.click('#evTypeAddBtn'); await p.click('#evTypeAddBtn');
+  await p.fill('.ev-type-row >> nth=0 >> .ev-type-name', '얼리버드'); await p.fill('.ev-type-row >> nth=0 >> .ev-type-price', '10000'); await p.fill('.ev-type-row >> nth=0 >> .ev-type-limit', '20');
+  await p.fill('.ev-type-row >> nth=1 >> .ev-type-name', '일반'); await p.fill('.ev-type-row >> nth=1 >> .ev-type-price', '15000');
+  await p.fill('#evSalesClose', '2099-12-23T23:59');
   await p.evaluate(() => {
     document.getElementById('evDescRte').innerHTML = '<h2>라인업</h2><p>밴드A · 밴드B</p>';
     window.__apiQueue.push({ ok: true, event: { id: '11111111-1111-4111-8111-111111111111' } });  // create_event
@@ -229,6 +235,8 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
     && e3.starts_at === new Date('2099-12-24T19:30').toISOString() && e3.capacity === 50 && e3.price === 15000,
     JSON.stringify(e3).slice(0, 120));
   chk('payload: 팀 host_id 포함', s.call && s.call.host_id === 'h1');
+  chk('payload: 티켓 종류 2개(이름·가격·수량) + 예매 마감 시각', e3 && Array.isArray(e3.ticket_types) && e3.ticket_types.length === 2 && e3.ticket_types[0].name === '얼리버드' && e3.ticket_types[0].price === 10000 && e3.ticket_types[0].limit === 20
+    && e3.ticket_types[1].limit === null && e3.sales_close_at === new Date('2099-12-23T23:59').toISOString(), JSON.stringify(e3 && { t: e3.ticket_types, c: e3.sales_close_at }));
   chk('payload: 포스터 꾸미기 작품 URL 이 poster_url 로', e3 && e3.poster_url === 'https://sb.test/storage/v1/object/public/wappen/previews/u1/w1.jpg', e3 && e3.poster_url);
   chk('payload: 계좌 합성(은행 계좌 예금주)', e3 && e3.bank_info === '토스뱅크 1002-1111-2222 김호스트', e3 && e3.bank_info);
   chk('payload: 직접 입력 장소(좌표 없음) + 상세설명(여러 줄)', e3 && e3.venue === '홍대 클럽 FF 지하' && e3.venue_lat === null
@@ -243,7 +251,7 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
 
   // ── 3b. 카드 버튼 순서·이름 + 공연 삭제
   s = await p.evaluate(() => [...document.querySelectorAll('#host-container .host-card button')].map(b => b.textContent.trim()).join(','));
-  chk('카드 버튼: 바로가기·마감(오픈)·예매자 관리·수정·삭제 순', s === '바로가기,마감,예매자 관리,수정,삭제', s);
+  chk('카드 버튼: 바로가기·마감(오픈)·예매자 관리·수정·삭제 순', s === '바로가기,홍보 QR,마감,예매자 관리,수정,삭제', s);
   await p.evaluate(() => {
     window.__apiQueue.push({ ok: true });                                                    // delete_event (confirm 자동 수락)
     window.__apiQueue.push({ ok: true, is_admin: false, events: [
@@ -612,6 +620,29 @@ const FUTURE = new Date(Date.now() + 7 * 86400e3).toISOString();
     s.hostShown && s.portalHidden && s.notice && s.cleanUrl && s.loadingGone, JSON.stringify(s));
   await p2.close();
 
+  { // 홍보용 QR · 초대/할인 코드 관리(2026-12-31)
+    const EID = '11111111-1111-4111-8111-111111111111';
+    let t = await p.evaluate((EID) => { _hostState.events = [{ id: EID, title: '한여름 밤의 락', status: 'published' }]; hostShowQr(EID);
+      const b = document.getElementById('hostShowQrBox'); return { svg: !!(b && b.querySelector('svg')), url: (document.getElementById('hostShowQrUrl') || {}).textContent || '', txt: b ? b.textContent : '' }; }, EID);
+    chk('홍보용 QR: 공연 페이지 주소(/show/<id>) QR + 이미지 저장·주소 복사', t.svg && t.url.endsWith('/show/' + EID) && t.txt.includes('이미지 저장') && t.txt.includes('주소 복사') && t.txt.includes('티켓 QR 과는 다른'), JSON.stringify(t).slice(0, 200));
+    if (process.env.SHOT_DIR) await p.screenshot({ path: require('path').join(process.env.SHOT_DIR, 'host-show-qr.png') });
+    t = await p.evaluate((EID) => { gtSheetClose();
+      _hostState.curEventId = EID; _hostState.attEvent = { id: EID, title: '한여름 밤의 락', capacity: 50, price: 15000, host_name: '밴드 스컬' };
+      _hostState.attendees = [{ id: 't1', code: 'ABCDEF', buyer_name: '김관객', buyer_phone: '01011112222', qty: 2, status: 'confirmed', type_name: '일반', unit_price: 7500, promo_code: 'HALF50', seats: [], created_at: new Date().toISOString() }];
+      _hostState.promos = [{ id: 'p1', code: 'HALF50', kind: 'percent', value: 50, label: '50% 할인', used: 2, max_uses: 5 }]; _hostState.promoNotReady = false; _hostState.promoOpen = true;
+      _renderAttendeeList();
+      const box = document.getElementById('hostPromoBox'), card = document.querySelector('#host-container .host-card');
+      return { box: box ? box.textContent.replace(/\s+/g, ' ') : '', card: card ? card.textContent.replace(/\s+/g, ' ') : '' }; }, EID);
+    chk('예매자 관리: 예매 줄에 종류·코드·금액(2매 · ₩15,000) + 코드 상자(HALF50 · 50% 할인 · 2매 사용 / 5매)', t.card.includes('일반') && t.card.includes('코드 HALF50') && t.card.includes('₩15,000')
+      && t.box.includes('HALF50') && t.box.includes('50% 할인') && t.box.includes('2매 사용 / 5매') && t.box.includes('코드 만들기'), JSON.stringify(t).slice(0, 300));
+    await p.evaluate(async (EID) => { const set = (id, v) => { document.getElementById(id).value = v; }; set('promoKind', 'percent'); set('promoValue', '30'); set('promoCode', 'friend30'); set('promoMax', '10');
+      window.__apiQueue.length = 0; window.__apiQueue.push({ ok: true, promo: { id: 'p2', code: 'FRIEND30', kind: 'percent', value: 30, label: '30% 할인', used: 0, max_uses: 10 } });
+      await hostPromoCreate(EID); }, EID);
+    await p.waitForTimeout(200);
+    t = await p.evaluate(() => ({ sent: window.__apiCalls.filter(c => c.action === 'create_promo').pop(), rows: document.querySelectorAll('#hostPromoList .host-promo-row').length, open: document.getElementById('hostPromoBox').open }));
+    chk('코드 만들기: 방식·값·코드·매수를 보내고 목록에 한 줄 추가(상자는 열린 채)', t.sent && t.sent.kind === 'percent' && t.sent.value === 30 && t.sent.code === 'friend30' && String(t.sent.max_uses) === '10' && t.rows === 2 && t.open, JSON.stringify(t));
+    if (process.env.SHOT_DIR) { await p.evaluate(() => document.getElementById('hostPromoBox').scrollIntoView()); await p.screenshot({ path: require('path').join(process.env.SHOT_DIR, 'host-promo.png') }); }
+  }
   chk('pageerror 없음', errs.length === 0, errs.slice(0, 3).join(' | '));
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
   await br.close();

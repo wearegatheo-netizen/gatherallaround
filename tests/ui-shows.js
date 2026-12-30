@@ -427,6 +427,64 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
   });
   chk('지난 공연 상세: 잔여석 「공연 종료」', s === '공연 종료', s);
 
+  // ── 티켓 종류 · 초대/할인 코드 · 예매 마감 시각 · 캘린더(2026-12-31)
+  {
+    const EVT = '99999999-9999-4999-8999-999999999999';
+    const shot = async (name) => { if (process.env.SHOT_DIR) await p.screenshot({ path: require('path').join(process.env.SHOT_DIR, name), fullPage: false }); };
+    await p.evaluate(async (EVT) => {
+      gtSheetClose && gtSheetClose();
+      await renderShowsList();
+      const day = 86400e3, iso = (ms) => new Date(Date.now() + ms).toISOString();
+      const ev = { id: EVT, host_id: 'h1', host_name: '밴드 스컬', title: '겨울 연합 공연', description: '<p>소개</p>', poster_url: '', venue: '클럽 테스트', venue_address: '마포구 어딘가 1',
+        starts_at: iso(10 * day), capacity: 50, price: 10000, bank_info: '토스 1', max_per_booking: 4, status: 'published', sales_close_at: iso(2 * day),
+        ticket_types: [{ id: 'early1', name: '얼리버드', price: 10000, limit: 2, until: null }, { id: 'gen001', name: '일반', price: 15000, limit: null, until: iso(2 * day) }, { id: 'old001', name: '사전 특가', price: 5000, limit: null, until: iso(-day) }] };
+      _showsState.events = _showsState.events.filter(e => e.id !== EVT).concat([ev]);
+      _showsState.seats[EVT] = { event_id: EVT, capacity: 50, taken: 12 };
+      _fetchTypeSeats = async () => { _showsState.typeSeats = _showsState.typeSeats || {}; _showsState.typeSeats[EVT] = { early1: 2, gen001: 10 }; };
+      await _fetchTypeSeats();
+      _showsState.listTab = 'upcoming'; _showsState.q = ''; _renderShowsTabs(); _renderShowsListBody();
+    }, EVT);
+    let t = await p.evaluate((EVT) => { const card = [...document.querySelectorAll('#showsListBody .show-card')].find(c => c.textContent.includes('겨울 연합 공연')); return { txt: card ? card.textContent.replace(/\s+/g, ' ') : '' }; }, EVT);
+    chk('목록 카드: 살 수 있는 종류 기준 가격(₩15,000) + 예매 마감 3일 안이면 「마감 임박」', t.txt.includes('₩15,000') && !t.txt.includes('₩5,000') && t.txt.includes('마감 임박'), t.txt.slice(0, 120));
+    await p.evaluate((EVT) => renderShowDetail(EVT), EVT); await p.waitForTimeout(500);
+    t = await p.evaluate(() => { const rows = [...document.querySelectorAll('#showTypeList .sx-type')].map(r => r.textContent.replace(/\s+/g, ' ').trim());
+      const cell = [...document.querySelectorAll('.cm-stats > div')].find(d => d.querySelector('small')?.textContent === '예매 마감');
+      return { rows, off: document.querySelectorAll('#showTypeList .sx-type.off').length, close: cell ? cell.querySelector('b').textContent : '', cal: !!document.getElementById('showCalBtn'), over: document.documentElement.scrollWidth > innerWidth + 1 }; });
+    chk('상세: 티켓 종류 표(매진·판매 종료 흐림) + 예매 마감 시각 + [캘린더에 추가]', t.rows.length === 3 && t.rows[0].includes('얼리버드') && t.rows[0].includes('매진') && t.rows[1].includes('까지') && t.rows[2].includes('판매 종료') && t.off === 2 && /\d+\/\d+\(.\) \d\d:\d\d/.test(t.close) && t.cal && !t.over, JSON.stringify(t));
+    await shot('show-types-detail.png');
+    await p.evaluate(() => openBookingSheet()); await p.waitForTimeout(350);
+    t = await p.evaluate(() => { const rs = [...document.querySelectorAll('input[name="showType"]')]; return { n: rs.length, checked: rs.find(r => r.checked)?.value, dis: rs.filter(r => r.disabled).map(r => r.value).join(','), total: document.getElementById('showTotal').textContent.replace(/\s+/g, ' ') }; });
+    chk('예매 시트: 종류 3개 중 살 수 있는 첫 종류(일반)가 골라지고 매진·종료는 비활성 · 합계 ₩15,000', t.n === 3 && t.checked === 'gen001' && t.dis === 'early1,old001' && t.total.includes('₩15,000'), JSON.stringify(t));
+    await p.selectOption('#showQty', '2');
+    await p.evaluate(() => { document.getElementById('showPromoBox').open = true; document.getElementById('showPromo').value = 'half50'; window.__apiQueue.length = 0; window.__apiQueue.push({ ok: true, promo: { code: 'HALF50', kind: 'percent', value: 50, label: '50% 할인', remaining: 3 } }); });
+    await p.click('#showPromoBtn'); await p.waitForTimeout(300);
+    t = await p.evaluate(() => ({ total: document.getElementById('showTotal').textContent.replace(/\s+/g, ' '), res: document.getElementById('showPromoResult').textContent, ok: document.getElementById('showPromoResult').classList.contains('ok'), sent: window.__apiCalls[window.__apiCalls.length - 1] }));
+    chk('코드 적용: 서버 확인 → 「적용됨 · 50% 할인」 · 합계 ₩15,000(2매 × ₩7,500, 정가 표시)', t.ok && t.res.includes('50% 할인') && t.total.includes('₩15,000') && t.total.includes('2매 × ₩7,500') && t.total.includes('정가 ₩15,000') && t.sent.action === 'promo_check' && t.sent.code === 'HALF50', JSON.stringify(t));
+    await p.evaluate(() => { const b = document.querySelector('#bookSheetWrap .cm-sheet-body'); if (b) b.scrollTop = 0; }); await shot('show-types-sheet-top.png');
+    await p.evaluate(() => { const b = document.querySelector('#bookSheetWrap .cm-sheet-body'); if (b) b.scrollTop = 9999; }); await shot('show-types-sheet.png');
+    await p.evaluate(() => { document.getElementById('showName').value = '김관객'; document.getElementById('showPhone').value = '01055556666'; document.getElementById('showPrivacyAgree').checked = true; document.getElementById('showPromo').value = 'OTHER1'; });
+    await p.click('#showBookBtn'); await p.waitForTimeout(200);
+    t = await p.evaluate(() => document.getElementById('showsBookResult').textContent);
+    chk('코드를 고쳐 적고 [적용]을 안 누르면 예매 전에 막음', t.includes('[적용]'), t);
+    await p.evaluate((EVT) => { document.getElementById('showPromo').value = 'HALF50';
+      window.__apiQueue.push({ ok: true, ticket: { id: 't9', code: 'TYPE22', buyer_name: '김관객', buyer_phone: '01055556666', qty: 2, status: 'pending_payment', type_id: 'gen001', type_name: '일반', unit_price: 7500, promo_code: 'HALF50' },
+        event: { id: EVT, title: '겨울 연합 공연', host_name: '밴드 스컬', venue: '클럽 테스트', starts_at: _showsState.event.starts_at, price: 10000, bank_info: '토스 1', status: 'published' }, seats: [{ code: 'TYPE22', seat_no: 1 }, { code: 'TYPE33', seat_no: 2 }] }); }, EVT);
+    await p.click('#showBookBtn'); await p.waitForTimeout(500);
+    t = await p.evaluate(() => ({ sent: window.__apiCalls[window.__apiCalls.length - 1], sum: (document.getElementById('ticketSummary') || {}).textContent || '', body: document.getElementById('shows-container').textContent.replace(/\s+/g, ' '), cal: !!document.getElementById('ticketCalBtn') }));
+    chk('예매: 종류·코드를 서버로 보냄 + 티켓에 「일반 2매 · ₩15,000 · 코드 HALF50 적용」 + 입금 금액 ₩15,000(예매 당시 가격)', t.sent.action === 'book' && t.sent.type_id === 'gen001' && t.sent.promo === 'HALF50' && t.sent.qty === 2
+      && t.sum.includes('일반 2매') && t.sum.includes('₩15,000') && t.sum.includes('코드 HALF50') && t.body.includes('입금 금액: ₩15,000') && t.cal, JSON.stringify({ sent: t.sent, sum: t.sum }));
+    await p.click('#ticketCalBtn'); await p.waitForTimeout(300);
+    t = await p.evaluate((EVT) => { const g = document.getElementById('showCalGoogle'); const ics = showCalIcsText(_showsState.tEvent); return { g: g ? g.href : '', ics, box: !!document.getElementById('showCalIcs') }; }, EVT);
+    chk('캘린더에 추가: 구글 캘린더 링크(제목·시각·장소) + 캘린더 파일(시작·끝 2시간·주소)', /calendar\.google\.com/.test(t.g) && /dates=\d{8}T\d{6}Z\/\d{8}T\d{6}Z/.test(t.g) && t.g.includes(encodeURIComponent('겨울 연합 공연')) && t.box
+      && /BEGIN:VEVENT/.test(t.ics) && /DTSTART:\d{8}T\d{6}Z/.test(t.ics) && /SUMMARY:겨울 연합 공연/.test(t.ics) && t.ics.includes('/show/' + EVT) && t.ics.endsWith('END:VCALENDAR\r\n'), t.g.slice(0, 160));
+    await shot('show-cal-sheet.png');
+    await p.evaluate(() => gtSheetClose());
+    t = await p.evaluate((EVT) => { const ev = _showsState.events.find(e => e.id === EVT); const a = _seatInfo({ ...ev, sales_close_at: new Date(Date.now() - 1000).toISOString() });
+      _showsState.typeSeats[EVT] = { early1: 2, gen001: 0 }; const b = _seatInfo({ ...ev, sales_close_at: null, ticket_types: ev.ticket_types.slice(0, 1) }); const c = _seatInfo({ ...ev, sales_close_at: null, ticket_types: ev.ticket_types.slice(2) });
+      return { a: a.label + '/' + a.bookable, b: b.label + '/' + b.bookable, c: c.label + '/' + c.bookable }; }, EVT);
+    chk('상태: 마감 시각이 지나면 「예매 마감」 · 종류가 전부 매진이면 「매진」 · 전부 판매 종료면 「예매 마감」', t.a === '예매 마감/false' && t.b === '매진/false' && t.c === '예매 마감/false', JSON.stringify(t));
+  }
+
   { const g = await p.evaluate(() => { const ev = (window.dataLayer || []).filter(a => a && a[0] === 'event'); return { names: [...new Set(ev.map(a => a[1]))], params: JSON.stringify(ev.map(a => a[2])) }; });
     chk('애널리틱스: 공연 흐름 단계(show_view → show_book_open → show_book_submit) 기록, 예매번호·연락처 없음', ['show_view', 'show_book_open', 'show_book_submit'].every(n => g.names.includes(n)) && !/010-?\d{4}/.test(g.params), g.names.join(',')); }
   chk('pageerror 없음', errs.length === 0, errs.slice(0, 3).join(' | '));

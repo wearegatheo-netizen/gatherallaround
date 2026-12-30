@@ -2054,6 +2054,45 @@
         .cm-big-ft .gaa-btn-row { margin-left:auto; flex-wrap:nowrap; }
         @media (min-width:768px) { .cm-bigs.n2, .cm-bigs.n3 { grid-template-columns:1fr 1fr; } .cm-big-cover { height:240px; } }
         .cm-empty.slim { padding:28px 16px 8px; }
+        /* 공연: 티켓 종류 표·예매 시트의 종류 고르기·코드·합계(2026-12-31) */
+        .ev-type-row { padding:10px; margin-bottom:8px; border:1px solid var(--wds-gray-200); border-radius:12px; }
+        body.dark .ev-type-row { border-color:var(--wds-gray-300); }
+        .ev-type-l1 { display:flex; gap:6px; align-items:center; } .ev-type-l1 .perf-form-input { margin:0; min-width:0; }
+        .ev-type-l1 .ev-type-name { flex:1.3; } .ev-type-l1 .ev-type-price { flex:1; } .ev-type-l1 .gaa-btn { flex:none; }
+        .ev-type-l2 { display:grid; grid-template-columns:minmax(0,0.8fr) minmax(0,1.6fr); gap:6px; margin-top:6px; }
+        .ev-type-l2 label { display:block; min-width:0; font-size:0.74rem; font-weight:700; color:var(--wds-gray-600); } .ev-type-l2 .perf-form-input { margin:3px 0 0; min-width:0; width:100%; }
+        .host-promo { margin-bottom:12px; padding:12px; border:1px solid var(--wds-gray-200); border-radius:14px; }
+        body.dark .host-promo { border-color:var(--wds-gray-300); }
+        .host-promo summary { display:flex; align-items:center; min-height:32px; font-size:0.86rem; font-weight:800; color:var(--wds-black); cursor:pointer; }
+        .host-promo-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--wds-gray-200); font-size:0.84rem; }
+        body.dark .host-promo-row { border-top-color:var(--wds-gray-300); }
+        .host-promo-row code { font-weight:800; letter-spacing:0.08em; color:var(--wds-black); background:var(--wds-gray-100); padding:2px 8px; border-radius:6px; }
+        .host-promo-row .m { flex:1; min-width:0; color:var(--wds-gray-600); font-size:0.8rem; }
+        .host-promo-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:10px; } .host-promo-form .perf-form-input { margin:0; min-width:0; width:100%; }
+        .host-promo-form .full { grid-column:1 / -1; }
+        .sx-types { margin:12px 0 2px; border:1px solid var(--wds-gray-200); border-radius:12px; overflow:hidden; }
+        body.dark .sx-types { border-color:var(--wds-gray-300); }
+        .sx-type { display:flex; align-items:baseline; gap:8px; padding:10px 12px; font-size:0.88rem; }
+        .sx-type + .sx-type { border-top:1px solid var(--wds-gray-200); } body.dark .sx-type + .sx-type { border-top-color:var(--wds-gray-300); }
+        .sx-type .n { font-weight:700; color:var(--wds-black); } .sx-type .m { flex:1; min-width:0; font-size:0.78rem; color:var(--wds-gray-500); }
+        .sx-type b { font-weight:800; color:var(--wds-black); white-space:nowrap; }
+        .sx-type.off .n, .sx-type.off b { color:var(--wds-gray-500); text-decoration:line-through; }
+        .sx-type-pick { display:grid; gap:8px; }
+        .cm-form .cm-f label.sx-type-opt, .sx-type-opt { margin:0; display:flex; align-items:center; gap:10px; min-height:48px; padding:8px 12px; border:1px solid var(--wds-gray-300); border-radius:12px; cursor:pointer; }
+        .sx-type-opt:has(:checked) { border-color:var(--wds-primary); background:var(--wds-primary-light); }
+        .cm-form .cm-f .sx-type-opt input, .sx-type-opt input { width:18px; height:18px; flex:none; margin:0; padding:0; border-radius:50%; cursor:pointer; }
+        .sx-type-opt .n { flex:1; min-width:0; font-size:0.9rem; font-weight:700; color:var(--wds-black); } .sx-type-opt .n small { display:block; font-size:0.76rem; font-weight:500; color:var(--wds-gray-500); }
+        .cm-form .sx-type-opt b, .sx-type-opt b { flex:none; font-size:0.92rem; font-weight:800; color:var(--wds-black); white-space:nowrap; }
+        .sx-type-opt.off { opacity:0.55; cursor:not-allowed; } .sx-type-opt.off input { cursor:not-allowed; }
+        .sx-promo { margin:2px 0 12px; } .sx-promo summary { display:inline-flex; align-items:center; min-height:32px; font-size:0.84rem; font-weight:700; color:var(--wds-primary); cursor:pointer; }
+        .sx-promo-row { display:flex; gap:8px; margin-top:6px; } .cm-form .sx-promo-row input { flex:1; min-width:0; height:44px; margin:0; padding:0 12px; border:1px solid var(--wds-gray-300); border-radius:10px; font-size:0.92rem; text-transform:uppercase; background:var(--wds-white); color:var(--wds-black); }
+        .sx-promo-row .gaa-btn { flex:none; }
+        .sx-promo-res { min-height:18px; margin-top:6px; font-size:0.8rem; } .sx-promo-res.ok { color:#166534; font-weight:700; } .sx-promo-res.err { color:#e74c3c; }
+        body.dark .sx-promo-res.ok { color:#86EFAC; }
+        .sx-total { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 8px; margin:4px 0 14px; padding:12px 14px; border-radius:12px; background:var(--wds-gray-50); }
+        body.dark .sx-total { background:var(--wds-gray-200); }
+        .sx-total span { font-size:0.84rem; color:var(--wds-gray-600); } .sx-total b { font-size:1.12rem; font-weight:800; color:var(--wds-black); } .sx-total small { flex-basis:100%; font-size:0.78rem; color:var(--wds-gray-500); }
+        .cm-rows .v button.lnk { flex:none; border:0; background:none; font-family:inherit; font-size:0.8rem; font-weight:700; color:var(--wds-primary); cursor:pointer; min-height:32px; padding:0 4px; margin:-6px -4px; }
         /* 공연 목록: 공연이 적을 때의 큰 카드(2026-12-31) — 포스터(3:4) 왼쪽 · 정보 오른쪽 · 바닥에 가격과 버튼 */
         .sx-bigs { display:grid; gap:14px; margin-top:4px; }
         .show-card.sx-big { display:block; cursor:default; border-radius:18px; }
