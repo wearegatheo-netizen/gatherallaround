@@ -2054,6 +2054,26 @@
         .cm-big-ft .gaa-btn-row { margin-left:auto; flex-wrap:nowrap; }
         @media (min-width:768px) { .cm-bigs.n2, .cm-bigs.n3 { grid-template-columns:1fr 1fr; } .cm-big-cover { height:240px; } }
         .cm-empty.slim { padding:28px 16px 8px; }
+        /* 공연 상세 디자인 정돈(2026-12-31): 흐린 포스터 무대·큰 일시 줄·상자 모양 통일·제목 위계 */
+        .sx-stage { position:relative; overflow:hidden; margin:0 -24px 16px; padding:54px 16px 20px; background:#16181d; }
+        @media (max-width:600px) { .sx-stage { margin-left:-12px; margin-right:-12px; } }
+        .sx-stage .bg { position:absolute; inset:-30px; background-size:cover; background-position:center; filter:blur(26px) brightness(0.55) saturate(1.15); }
+        .sx-stage .sx-poster { position:relative; width:58%; max-width:230px; margin:0 auto; border-radius:12px; box-shadow:0 14px 36px rgba(0,0,0,0.45); }
+        .sx-stage-top { position:absolute; top:10px; left:12px; right:12px; z-index:2; display:flex; justify-content:space-between; gap:8px; }
+        .sx-glass { display:inline-flex; align-items:center; gap:5px; min-height:34px; padding:0 13px; border-radius:999px; border:1px solid rgba(255,255,255,0.28); background:rgba(0,0,0,0.38); color:#fff; font:inherit; font-size:0.82rem; font-weight:700; cursor:pointer; }
+        .sx-glass svg { width:14px; height:14px; }
+        .sx-when { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:2px 0 2px; }
+        .sx-when b { font-size:1.02rem; font-weight:800; letter-spacing:-0.02em; color:var(--wds-black); }
+        .sx-when .lnk { flex:none; min-height:32px; border:0; background:none; font:inherit; font-size:0.82rem; font-weight:700; color:var(--wds-primary); cursor:pointer; padding:0; }
+        .cm-stats.two { grid-template-columns:1fr 1fr; }
+        .sx-types-h { padding:12px 0 2px; font-size:0.78rem; font-weight:700; color:var(--wds-gray-600); }
+        .sx-off-chip { font-style:normal; font-size:0.72rem; font-weight:700; padding:2px 7px; border-radius:999px; background:var(--wds-gray-100); color:var(--wds-gray-600); }
+        .sx-host-av { width:44px !important; height:44px !important; font-size:1.05rem !important; flex:none; }
+        .sx-host a { display:inline-flex; align-items:center; gap:5px; }
+        #shows-container .cm-lower .cm-sec { padding-top:28px; }
+        #shows-container .cm-lower .cm-sec > h2 { font-size:1.16rem; margin-bottom:12px; }
+        #shows-container .cm-desc h1 { font-size:1.22rem; } #shows-container .cm-desc h2 { font-size:1.06rem; } #shows-container .cm-desc h3 { font-size:0.98rem; }
+        @media (min-width:768px) { .sx-stage { margin:0; padding:0; background:none; overflow:visible; } .sx-stage .bg { display:none; } .sx-stage .sx-poster { width:100%; max-width:none; box-shadow:none; border-radius:16px; } .sx-stage-top { position:static; margin-bottom:12px; } .sx-glass { background:var(--wds-white); color:var(--wds-gray-800); border-color:var(--wds-gray-300); } }
         /* 공연 상세 다듬기(2026-12-31): 포스터 확대·소개 바로가기·지도 버튼·예매 바 */
         .sx-poster img[role=button] { cursor:zoom-in; }
         .cm-stats.sx-noplace { margin-top:14px; }
@@ -2084,10 +2104,9 @@
         .host-promo-row .m { flex:1; min-width:0; color:var(--wds-gray-600); font-size:0.8rem; }
         .host-promo-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:10px; } .host-promo-form .perf-form-input { margin:0; min-width:0; width:100%; }
         .host-promo-form .full { grid-column:1 / -1; }
-        .sx-types { margin:12px 0 2px; border:1px solid var(--wds-gray-200); border-radius:12px; overflow:hidden; }
-        body.dark .sx-types { border-color:var(--wds-gray-300); }
-        .sx-type { display:flex; align-items:baseline; gap:8px; padding:10px 12px; font-size:0.88rem; }
-        .sx-type + .sx-type { border-top:1px solid var(--wds-gray-200); } body.dark .sx-type + .sx-type { border-top-color:var(--wds-gray-300); }
+        .sx-types { margin:0; border-top:1px solid var(--wds-gray-200); }
+        .sx-type { display:flex; align-items:center; gap:8px; padding:10px 0; font-size:0.9rem; border-bottom:1px solid var(--wds-gray-200); }
+        .sx-types + .cm-rows { border-top:0; }
         .sx-type .n { font-weight:700; color:var(--wds-black); } .sx-type .m { flex:1; min-width:0; font-size:0.78rem; color:var(--wds-gray-500); }
         .sx-type b { font-weight:800; color:var(--wds-black); white-space:nowrap; }
         .sx-type.off .n, .sx-type.off b { color:var(--wds-gray-500); text-decoration:line-through; }

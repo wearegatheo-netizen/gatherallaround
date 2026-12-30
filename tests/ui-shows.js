@@ -184,6 +184,11 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
       sxPosterOpen('/img/shows/2024-05-18-we-are-gatheo.webp'); const open = !!document.querySelector('#sxPosterBox img') && document.body.classList.contains('sx-lb-open');
       document.getElementById('sxPosterBox').click(); const closed = !document.getElementById('sxPosterBox') && !document.body.classList.contains('sx-lb-open');
       el.innerHTML = old; document.getElementById('showDescToc').hidden = true; return { toc, open, closed }; });
+    const g = await p.evaluate(() => { const c = document.getElementById('shows-container'), st = c.querySelector('.sx-stage'), po = c.querySelector('.sx-poster'), w = c.querySelector('.sx-when b');
+      return { top: !c.querySelector('.cm-top'), back: !!c.querySelector('.sx-stage-top .sx-glass'), poster: Math.round(po.getBoundingClientRect().height), when: w ? w.textContent : '', emoji: /🎤|🔗/.test(c.textContent), over: document.documentElement.scrollWidth > innerWidth + 1,
+        h2: parseFloat(getComputedStyle(c.querySelector('.cm-lower .cm-sec > h2')).fontSize), dh: c.querySelector('.cm-desc h2') ? parseFloat(getComputedStyle(c.querySelector('.cm-desc h2')).fontSize) : 0 }; });
+    chk('상세 디자인: 버튼은 포스터 위에(윗줄 없음) · 포스터는 화면 절반 이하 · 큰 일시 줄(오전/오후) · 이모지 아이콘 없음 · 구역 제목이 소개 속 제목보다 큼 · 가로 넘침 없음',
+      g.top && g.back && g.poster > 0 && g.poster < 420 && /\d+월 \d+일 \(.\) (오전|오후) \d+/.test(g.when) && !g.emoji && !g.over && (!g.dh || g.h2 > g.dh), JSON.stringify(g));
     chk('상세: 소개의 큰 제목 3개 이상이면 바로가기 알약 · 포스터 크게 보기 열고 닫기', t.toc === '공연 안내|공연팀|관람 안내' && t.open && t.closed, JSON.stringify(t));
   }
   s = await p.evaluate(() => document.getElementById('shows-container').textContent.includes('2층 초록 문으로 입장'));
@@ -200,7 +205,7 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
     btn.click();
     await new Promise(r => setTimeout(r, 120));
     const toast = document.body.textContent.includes('공연 링크가 복사되었습니다');
-    return { has: !!btn && btn.classList.contains('gaa-btn-sm') && /공유/.test(btn.textContent), copied, toast };
+    return { has: !!btn && btn.classList.contains('sx-glass') && /공유/.test(btn.textContent), copied, toast };
   }, EV1);
   chk('상세: [공유] 버튼 → /show/<id> 링크 복사 + 토스트', s.has && s.copied === `${new URL(p.url()).origin}/show/${EV1}` && s.toast, JSON.stringify(s));
   await p.goBack();

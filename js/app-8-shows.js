@@ -233,6 +233,11 @@
             const wd = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
             return `${d.getMonth() + 1}월 ${d.getDate()}일 (${wd}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
         }
+        function _showDateNice(iso) { // "10월 23일 (금) 오후 7:30" — 상세 화면의 큰 일시 줄
+            const d = new Date(iso); if (isNaN(d)) return '';
+            const wd = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()], h = d.getHours(), m = d.getMinutes();
+            return `${d.getMonth() + 1}월 ${d.getDate()}일 (${wd}) ${h < 12 ? '오전' : '오후'} ${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : '시'}`;
+        }
         function _sxSheetReset() { if (typeof sxPosterClose === 'function') sxPosterClose(); document.body.classList.remove('cm-sheet-open'); } // 예매 시트가 열린 채 화면이 바뀌어도 스크롤 잠금이 남지 않게
 
         async function fetchShows() {
@@ -495,32 +500,36 @@
             const hasBio = !!(hostProf && hostProf.bio);
             const venueRow = (ev.venue_address || mapLink)
                 ? `<div class="r"><span class="k">장소</span><span class="v"><span class="txt">${escapeHtml(ev.venue)}${ev.venue_address ? `<span class="sub">${escapeHtml(ev.venue_address)}</span>` : ''}</span>${mapLink ? `<button type="button" class="lnk" onclick="sxJump('showMapSec')">지도</button>` : ''}</span></div>` : '';
-            let html = `<div class="cm-top">
-                    <button class="gaa-btn gaa-btn-sm gaa-btn-secondary" onclick="showShowsSection()">‹ 공연 목록</button>
-                    <div class="r"><button class="gaa-btn gaa-btn-sm gaa-btn-secondary" id="showShareBtn" onclick="shareShow('${ev.id}')">${_CM_ICON.share} 공유</button></div>
-                </div>
-                <div class="cm-hero sx-hero">
-                    <div class="sx-poster">${posterHtml}</div>
+            const upcoming = new Date(ev.starts_at) > new Date();
+            let html = `<div class="cm-hero sx-hero">
+                    <div class="sx-stage${ev.poster_url ? '' : ' noimg'}">
+                        ${ev.poster_url ? `<div class="bg" style="background-image:url('${escapeHtml(ev.poster_url).replace(/'/g, '%27')}')" aria-hidden="true"></div>` : ''}
+                        <div class="sx-stage-top">
+                            <button type="button" class="sx-glass" onclick="showShowsSection()" aria-label="공연 목록으로">‹ 공연 목록</button>
+                            <button type="button" class="sx-glass" id="showShareBtn" onclick="shareShow('${ev.id}')">${_CM_ICON.share} 공유</button>
+                        </div>
+                        <div class="sx-poster">${posterHtml}</div>
+                    </div>
                     <div>
-                        <div class="cm-eyebrow">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}<span>${_showDateLong(ev.starts_at)}</span></div>
+                        <div class="cm-eyebrow">${dday ? _sxChip(dday, 'd') : ''}${_sxChip(seat.label, seat.cls)}</div>
                         <h1 class="cm-title">${escapeHtml(ev.title)}</h1>
+                        <div class="sx-when"><b>${_showDateNice(ev.starts_at)}</b>${upcoming ? `<button type="button" class="lnk" id="showCalBtn" onclick="showCalSheet('${jsStr(ev.id)}')">캘린더에 추가</button>` : ''}</div>
                         ${venueRow ? '' : `<div class="cm-place">${_CM_ICON.pin} ${escapeHtml(ev.venue)}</div>`}
-                        <div class="cm-stats${venueRow ? ' sx-noplace' : ''}">
-                            <div><small>가격</small><b>${priceStr}</b></div>
+                        <div class="cm-stats${venueRow ? ' sx-noplace' : ''}${evTypes.length ? ' two' : ''}">
+                            ${evTypes.length ? '' : `<div><small>가격</small><b>${priceStr}</b></div>`}
                             <div><small>잔여석</small><b>${remainStr}</b></div>
                             <div><small>${seat.opensAt ? '예매 오픈' : '예매 마감'}</small><b>${seat.opensAt ? _showDateStr(seat.opensAt) : (seat.bookable ? (ev.sales_close_at ? _showDateStr(ev.sales_close_at) : '공연 시작 전') : seat.label)}</b></div>
                         </div>
-                        ${evTypes.length ? `<div class="sx-types" id="showTypeList">${evTypes.map(t => { const st = _typeState(ev, t); return `<div class="sx-type${st.ok ? '' : ' off'}"><span class="n">${escapeHtml(t.name)}</span><span class="m">${escapeHtml(_typeNote(ev, t))}</span><b>${_won(t.price)}</b></div>`; }).join('')}</div>` : ''}
+                        ${evTypes.length ? `<div class="sx-types" id="showTypeList"><div class="sx-types-h">티켓</div>${evTypes.map(t => { const st = _typeState(ev, t); return `<div class="sx-type${st.ok ? '' : ' off'}"><span class="n">${escapeHtml(t.name)}</span><span class="m">${st.ok ? escapeHtml(_typeNote(ev, t)) : `<i class="sx-off-chip">${escapeHtml(_typeNote(ev, t))}</i>`}</span><b>${_won(t.price)}</b></div>`; }).join('')}</div>` : ''}
                         <div class="cm-rows">
                             ${hostCard ? '' : `<div class="r"><span class="k">주최</span><span class="v">${hostLogo}<span class="txt">${escapeHtml(ev.host_name || '')}${coTeams.length ? `<span class="sub">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</span>` : ''}</span>${snsUrl && !hasBio ? `<a class="lnk" href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener">SNS</a>` : ''}</span></div>`}
                             ${venueRow}
                             ${anyPaid ? `<div class="r"><span class="k">결제</span><span class="v"><span class="txt">계좌이체 · 1매 기준 · 입금 확인 후 확정</span></span></div>` : ''}
-                            ${new Date(ev.starts_at) > new Date() ? `<div class="r"><span class="k">일정</span><span class="v"><span class="txt">${_showDateLong(ev.starts_at)}</span><button type="button" class="lnk" id="showCalBtn" onclick="showCalSheet('${jsStr(ev.id)}')">캘린더에 추가</button></span></div>` : ''}
                         </div>
                     </div>
                 </div>
                 <div class="cm-lower">`;
-            if (hostProf && (hasBio || snsUrl)) html += `<div class="cm-sec"><h2>주최 팀</h2><div class="sx-host">${_teamLogoHTML(hostProf.logo_url, 44)}<div style="flex:1;min-width:0"><b>${escapeHtml(hostProf.name || ev.host_name || '')}</b>${coTeams.length ? `<div class="sx-host-co">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</div>` : ''}${hasBio ? `<div>${escapeHtml(hostProf.bio).replace(/\n/g, '<br>')}</div>` : ''}${snsUrl ? `<a href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener">🔗 ${escapeHtml(String(hostProf.sns).replace(/^https?:\/\//i, ''))}</a>` : ''}</div></div></div>`;
+            if (hostProf && (hasBio || snsUrl)) html += `<div class="cm-sec"><h2>주최 팀</h2><div class="sx-host">${hostProf.logo_url ? _teamLogoHTML(hostProf.logo_url, 44) : `<span class="cm-av sx-host-av">${escapeHtml((hostProf.name || ev.host_name || '?')[0])}</span>`}<div style="flex:1;min-width:0"><b>${escapeHtml(hostProf.name || ev.host_name || '')}</b>${coTeams.length ? `<div class="sx-host-co">with ${coTeams.map(t => escapeHtml(t.name)).join(', ')}</div>` : ''}${hasBio ? `<div>${escapeHtml(hostProf.bio).replace(/\n/g, '<br>')}</div>` : ''}${snsUrl ? `<a href="${escapeHtml(snsUrl)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg> ${escapeHtml(String(hostProf.sns).replace(/^https?:\/\//i, ''))}</a>` : ''}</div></div></div>`;
             if (hasCoords) html += `<div class="cm-sec" id="showMapSec"><h2>오시는 길</h2><div id="showMap" style="height:200px;border-radius:14px;background:var(--wds-gray-100)"></div>
                 <div class="sx-map-acts"><a class="gaa-btn gaa-btn-xs gaa-btn-secondary" href="${mapLink}" target="_blank" rel="noopener">카카오맵에서 보기</a>${ev.venue_address ? `<button type="button" class="gaa-btn gaa-btn-xs gaa-btn-secondary" onclick="sxCopyAddress()">주소 복사</button>` : ''}</div></div>`;
             if (descHtml) html += `<div class="cm-sec"><h2>공연 소개</h2><div class="sx-toc" id="showDescToc" hidden></div><div class="cm-desc docs-card-content" id="showDesc">${descHtml}</div></div>`;
