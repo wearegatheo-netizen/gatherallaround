@@ -512,18 +512,30 @@ const PAST = new Date(Date.now() - 5 * 86400e3).toISOString();
     await p.click('#ticketCalBtn'); await p.waitForTimeout(300);
     t = await p.evaluate((EVT) => { const g = document.getElementById('showCalGoogle'); const ics = showCalIcsText(_showsState.tEvent); return { g: g ? g.href : '', ics, box: !!document.getElementById('showCalIcs') }; }, EVT);
     const cal = await p.evaluate(() => { const b = [...document.querySelectorAll('#showCalBox .gaa-btn')].map(x => x.textContent.trim()); return { b, first: document.querySelector('#showCalBox .gaa-btn').id }; });
-    chk('캘린더 시트: [기본 캘린더에 등록]이 맨 위(파란 버튼) · 「파일 받기」 문구 없음', cal.b[0] === '기본 캘린더에 등록' && cal.first === 'showCalIcs' && cal.b[1] === '구글 캘린더에 등록' && !cal.b.join('').includes('파일'), JSON.stringify(cal));
+    chk('캘린더 시트: 버튼은 [캘린더에 등록] 하나(구글 버튼·「파일 받기」 문구 없음)', cal.b.length === 1 && cal.b[0] === '캘린더에 등록' && cal.first === 'showCalIcs', JSON.stringify(cal));
     const exs = await p.evaluate(() => {
       const tpl = evDescTemplateHTML({ startsAt: new Date(Date.now() + 86400000 * 70).toISOString(), venue: '클럽AOR', addr: '', price: 10000 });
       const real = '<h1>3/13(토) A.O.R</h1><p>봄의 문턱에서 만나는 네 팀의 록 공연.</p><p>신촌 밴드들이 한자리에 모입니다.</p><hr><h2>공연 안내</h2><ul><li>일시 : 3월 13일</li><li>장소 : 클럽AOR</li><li>티켓 : 예매 1.0 / 현매 1.5</li><li>입장 : 공연 30분 전부터</li></ul>';
       const noIntro = '<h1>3/13(토) A.O.R</h1><p>어떤 공연인지 두세 줄로 소개해 주세요. (공연의 콘셉트, 이런 분께 추천해요 등)</p><hr><h2>공연 안내</h2><ul><li>일시 : 3월 13일</li><li>장소 : 클럽AOR</li><li>티켓 : 예매 1.0 / 현매 1.5</li><li>입장 : 공연 30분 전부터</li></ul>';
       return { tpl: _sxExcerptParts({ title: 'X', description: tpl }), real: _sxExcerptParts({ title: '3/13(토) A.O.R', description: real }), no: _sxExcerptParts({ title: '3/13(토) A.O.R', description: noIntro }), plain: _sxExcerptParts({ title: 'T', description: '신촌 최고의 밴드\n라인업 공개' }), html: _sxExcerptHTML({ title: '3/13(토) A.O.R', description: noIntro }) };
     });
+    const tms = await p.evaluate(() => {
+      const tpl = evDescTemplateHTML({ startsAt: new Date(Date.now() + 86400000 * 70).toISOString(), venue: '클럽AOR', addr: '', price: 10000 });
+      const a = '<h1>문구</h1><p>소개 문단</p><hr><h2>공연팀</h2><h3>코드 퍼플</h3><ul><li>멤버 : …</li></ul><h3>새벽 두 시</h3><hr><h2>SET LIST</h2><h3>코드 퍼플 · 18:00 ~ 18:40</h3><ol><li>곡</li></ol>';
+      const b = '<h1>긴 문구</h1><h4>[ 공연팀 ]</h4><p>글</p><h1>SET LIST</h1><h4>GatheO(게더링) [17:00 - 17:40]</h4><h4>크립톤(KRYPTON) [18:40 - 19:20]</h4><h1>다음</h1><h4>아님</h4>';
+      const many = '<h2>팀 소개</h2>' + ['가','나','다','라','마','바','사','아'].map(n => '<h3>' + n + '</h3>').join('');
+      _showsState.coTeams = { c1: [{ event_id: 'c1', name: '공동 팀' }] };
+      return { tpl: _sxDescTeams({ description: tpl }), a: _sxDescTeams({ description: a }), b: _sxDescTeams({ description: b }), html: _sxExcerptHTML({ title: 'T', description: a }), many: _sxExcerptHTML({ title: 'T', description: many }),
+        co: _sxCardTeams({ id: 'c1', host_name: '주최 팀', description: '<p>소개만</p>' }), none: _sxExcerptHTML({ id: 'zz', title: 'T', description: '<p>소개만 있는 글</p>' }) };
+    });
+    chk('큰 카드 참여팀: 「공연팀」 묶음의 팀 이름 → 없으면 SET LIST 의 팀(시간 떼고) → 없으면 주최+공동 팀 · 기본 틀의 「팀 이름」은 제외 · 6팀 넘으면 「외 N팀」 · 팀이 없으면 소개 문단',
+      tms.tpl.length === 0 && tms.a.join('|') === '코드 퍼플|새벽 두 시' && tms.b.join('|') === 'GatheO(게더링)|크립톤(KRYPTON)' && tms.html.includes('sx-big-teams') && tms.html.includes('참여팀') && !tms.html.includes('소개 문단')
+      && tms.many.includes('외 2팀') && tms.co.join('|') === '주최 팀|공동 팀' && tms.none.includes('sx-big-ex'), JSON.stringify(tms));
     chk('큰 카드 소개: 제목·「공연 안내」 목록을 섞지 않고 소개 문단만 · 문단이 없으면 티켓·입장 줄(일시·장소 제외) · 기본 틀 예시 문구는 안 보임',
       exs.real.text === '봄의 문턱에서 만나는 네 팀의 록 공연. 신촌 밴드들이 한자리에 모입니다.' && !exs.no.text && JSON.stringify(exs.no.facts) === JSON.stringify([['티켓', '예매 1.0 / 현매 1.5'], ['입장', '공연 30분 전부터']])
       && exs.html.includes('sx-big-facts') && !/어떤 공연인지|OOO|00:00/.test(JSON.stringify(exs.tpl)) && exs.plain.text === '신촌 최고의 밴드 라인업 공개', JSON.stringify(exs));
-    chk('캘린더에 추가: 구글 캘린더 링크(제목·시각·장소) + 캘린더 파일(시작·끝 2시간·주소)', /calendar\.google\.com/.test(t.g) && /dates=\d{8}T\d{6}Z\/\d{8}T\d{6}Z/.test(t.g) && t.g.includes(encodeURIComponent('겨울 연합 공연')) && t.box
-      && /BEGIN:VEVENT/.test(t.ics) && /DTSTART:\d{8}T\d{6}Z/.test(t.ics) && /SUMMARY:겨울 연합 공연/.test(t.ics) && t.ics.includes('/show/' + EVT) && t.ics.endsWith('END:VCALENDAR\r\n'), t.g.slice(0, 160));
+    chk('캘린더에 등록: 일정 파일(시작·끝 2시간·제목·주소)', !t.g && t.box
+      && /BEGIN:VEVENT/.test(t.ics) && /DTSTART:\d{8}T\d{6}Z/.test(t.ics) && /SUMMARY:겨울 연합 공연/.test(t.ics) && t.ics.includes('/show/' + EVT) && t.ics.endsWith('END:VCALENDAR\r\n'), t.ics.slice(0, 160));
     await shot('show-cal-sheet.png');
     await p.evaluate(() => gtSheetClose());
     t = await p.evaluate((EVT) => { const ev = _showsState.events.find(e => e.id === EVT); const a = _seatInfo({ ...ev, sales_close_at: new Date(Date.now() - 1000).toISOString() });

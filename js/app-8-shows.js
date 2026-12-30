@@ -198,14 +198,11 @@
                 : (_showsState.tEvent && _showsState.tEvent.id === id) ? _showsState.tEvent : (_showsState.events || []).find(x => x.id === id);
             if (!ev) return;
             const c = _showCalData(ev);
-            const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(c.title)
-                + '&dates=' + _calStamp(c.s) + '/' + _calStamp(c.e) + '&location=' + encodeURIComponent(c.loc) + '&details=' + encodeURIComponent(c.url);
-            gtSheetOpen('캘린더에 추가', `<div id="showCalBox">
+            gtSheetOpen('캘린더에 등록', `<div id="showCalBox">
                 <div style="font-size:0.9rem;font-weight:800;color:var(--wds-black)">${escapeHtml(c.title)}</div>
                 <div style="font-size:0.82rem;color:var(--wds-gray-600);margin:4px 0 14px;line-height:1.6">${_showDateLong(ev.starts_at)}<br>${escapeHtml(c.loc)}</div>
-                <button type="button" class="gaa-btn gaa-btn-block gaa-btn-primary" id="showCalIcs" onclick="showCalDownload('${jsStr(ev.id)}')" style="margin-bottom:8px">기본 캘린더에 등록</button>
-                <a class="gaa-btn gaa-btn-block gaa-btn-secondary" id="showCalGoogle" href="${escapeHtml(g)}" target="_blank" rel="noopener" style="text-decoration:none">구글 캘린더에 등록</a>
-                <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:10px;line-height:1.6">기본 캘린더 = 휴대폰·PC 에 깔린 캘린더 앱(아이폰 캘린더, 삼성 캘린더 등). 끝나는 시각은 시작 2시간 뒤로 들어가고, 캘린더에서 고칠 수 있어요.</div></div>`);
+                <button type="button" class="gaa-btn gaa-btn-block gaa-btn-primary" id="showCalIcs" onclick="showCalDownload('${jsStr(ev.id)}')">캘린더에 등록</button>
+                <div style="font-size:0.74rem;color:var(--wds-gray-500);margin-top:10px;line-height:1.6">휴대폰·PC 의 캘린더 앱에 일정으로 들어가요. 끝나는 시각은 시작 2시간 뒤로 들어가고, 캘린더에서 고칠 수 있어요.</div></div>`);
         }
         function showCalIcsText(ev) {
             const c = _showCalData(ev), esc = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
@@ -223,7 +220,7 @@
                 a.href = URL.createObjectURL(blob); a.download = 'show.ics';
                 document.body.appendChild(a); a.click(); a.remove();
                 setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-                showToast('받은 일정 파일을 열면 기본 캘린더에 등록돼요.');
+                showToast('받은 일정 파일을 열면 캘린더에 등록돼요.');
             } catch (e) { console.error('ics:', e); showToast('파일을 만들지 못했어요. 구글 캘린더 버튼을 이용해주세요.'); }
         }
 
@@ -351,8 +348,48 @@
             if (text.length > max) text = text.slice(0, max).trim() + '…';
             return text ? { text } : (facts.length ? { facts } : {});
         }
+        // 소개 글에서 참여 팀 이름 — 「공연팀/팀 소개/라인업/출연」 묶음 아래의 작은 제목들, 없으면 「SET LIST」 묶음의 「팀 · 시간」 제목에서 시간 떼고
+        function _sxDescTeams(ev) {
+            const raw = String(ev.description || ''); if (!/<h[1-6]/i.test(raw) || typeof DOMParser === 'undefined') return [];
+            const hs = [...new DOMParser().parseFromString(raw, 'text/html').body.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => ({ lv: +h.tagName[1], t: _sxClean(h.textContent) }));
+            const under = (re) => {
+                const i = hs.findIndex(h => re.test(h.t)); if (i < 0) return [];
+                const out = [];
+                for (let k = i + 1; k < hs.length && hs[k].lv > hs[i].lv; k++) {
+                    const n = hs[k].t.replace(/\s*[·\-–|\[(（]\s*\d{1,2}\s*:\s*\d{2}.*$/, '').replace(/^[\[\s]+|[\]\s]+$/g, '').trim();
+                    if (n && n.length <= 30 && n !== '팀 이름' && !_SX_TPL_RE.test(n) && !out.includes(n)) out.push(n);
+                }
+                return out;
+            };
+            const a = under(/공연\s*팀|팀\s*소개|라인\s*업|line\s*-?\s*up|출연/i);
+            return (a.length ? a : under(/set\s*list|셋\s*리스트|세트\s*리스트/i)).slice(0, 12);
+        }
+        // 참여 팀: 소개 글의 팀 → 없으면 주최 팀 + 공동 관리팀(둘 이상일 때만 — 주최 팀 하나는 카드에 이미 있다)
+        function _sxCardTeams(ev) {
+            const d = _sxDescTeams(ev); if (d.length) return d;
+            const co = ((_showsState.coTeams || {})[ev.id] || []).map(t => t.name).filter(Boolean);
+            return co.length ? [ev.host_name].concat(co.filter(n => n !== ev.host_name)).filter(Boolean) : [];
+        }
+        function _sxLoadCoTeams(ids) { // 큰 카드용 — 한 번만 받아 두고, 있으면 목록을 다시 그림
+            _showsState.coTeams = _showsState.coTeams || {};
+            const need = ids.filter(id => !(id in _showsState.coTeams)); if (!need.length) return;
+            need.forEach(id => { _showsState.coTeams[id] = []; });
+            (async () => {
+                try {
+                    const q = supabaseClient.from('event_co_hosts_public').select('event_id,name'); if (typeof q.in !== 'function') return;
+                    const { data } = await q.in('event_id', need); if (!Array.isArray(data) || !data.length) return;
+                    data.forEach(r => { if (r && r.name && _showsState.coTeams[r.event_id]) _showsState.coTeams[r.event_id].push(r); });
+                    if (document.querySelector('#showsListBody .sx-big')) _renderShowsListBody();
+                } catch (_) {}
+            })();
+        }
+        function _sxTeamsHTML(names) {
+            const MAX = 6, more = names.length - MAX;
+            return `<div class="sx-big-teams"><span class="k">참여팀</span><span class="v">${names.slice(0, MAX).map(n => `<i>${escapeHtml(n)}</i>`).join('')}${more > 0 ? `<em>외 ${more}팀</em>` : ''}</span></div>`;
+        }
         function _sxExcerpt(ev, max) { const r = _sxExcerptParts(ev, max); return r.text || (r.facts ? r.facts.map(f => f[0] + ' ' + f[1]).join(' · ') : ''); }
         function _sxExcerptHTML(ev) {
+            const teams = _sxCardTeams(ev); if (teams.length) return _sxTeamsHTML(teams);
             const r = _sxExcerptParts(ev);
             if (r.text) return `<p class="sx-big-ex">${escapeHtml(r.text)}</p>`;
             if (r.facts) return `<dl class="sx-big-facts">${r.facts.map(f => `<div><dt>${escapeHtml(f[0])}</dt><dd>${escapeHtml(f[1])}</dd></div>`).join('')}</dl>`;
@@ -457,6 +494,7 @@
                         </div>${tail}`);
                 return;
             }
+            if (tab !== 'past' && !q && list.length <= SX_BIG_MAX) _sxLoadCoTeams(list.map(e => e.id));
             el.innerHTML = (tab !== 'past' && !q && list.length <= SX_BIG_MAX
                 ? `<div class="sx-bigs n${list.length}">${list.map(_showBigCardHTML).join('')}</div>`
                 : `<div class="show-grid">${list.map(_showCardHTML).join('')}</div>`) + tail;
