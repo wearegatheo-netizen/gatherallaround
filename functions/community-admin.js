@@ -120,6 +120,26 @@ export function meetingSlots(meetingTime) {
     return s < 0 || e < 0 || e < s ? null : [s, e];
 }
 
+// 수락 직전 겹침 확인(2026-12-31) — 대기 중인 모임의 시간은 달력에 안 잡혀 있어 그사이 예약·대관이 들어올 수 있다.
+// 그 날짜의 게더링 예약(거절·취소 제외) + 공간 대관(승인 + 4시간 안 지난 입금 대기)과 슬롯이 겹치면 목록을 돌려준다. 조회 실패는 통과(fail-open).
+export async function meetingConflicts(env, date, slots) {
+    const q = encodeURIComponent(date);
+    const [r1, r2] = await Promise.all([
+        sbFetch(env, `reservations?select=start_time,end_time,status,user_name&res_date=eq.${q}`).catch(() => null),
+        sbFetch(env, `performance_bookings?select=start_time,end_time,status,created_at&date=eq.${q}`).catch(() => null),
+    ]);
+    const arr = async (r) => { if (!r || !r.ok) return []; const j = await r.json().catch(() => []); return Array.isArray(j) ? j : []; };
+    const res = (await arr(r1)).filter(x => x.status !== 'rejected' && x.status !== 'cancelled').map(x => ({ ...x, what: '게더링 예약' + (x.user_name ? `(${x.user_name})` : '') }));
+    const pb = (await arr(r2)).filter(x => x.status === 'approved' || (x.status === 'pending' && Date.now() - new Date(x.created_at).getTime() < globalThis.GAA_RULES.PERF_EXPIRE_MS))
+        .map(x => ({ ...x, what: x.status === 'approved' ? '공간 대관' : '공간 대관(입금 대기)' }));
+    const out = [];
+    for (const c of [...res, ...pb]) {
+        const cs = TIMES.indexOf(String(c.start_time).slice(0, 5)), ce = TIMES.indexOf(String(c.end_time).slice(0, 5));
+        if (cs >= 0 && ce >= 0 && slots[0] <= ce && slots[1] >= cs) out.push(`${c.what} ${TIMES[cs]}~${TIMES[ce + 1] || '23:00'}`);
+    }
+    return out;
+}
+
 // 모임장 이메일 안내 — 키 없거나 주소 없으면 조용히 건너뜀 (처리 결과에는 영향 없음)
 async function notifyOrganizer(env, m, decision) {
     if (!env.RESEND_API_KEY) return false;
@@ -333,6 +353,14 @@ export async function onRequest(context) {
             if (!m) return fail(404, 'not_found', '모임을 찾을 수 없습니다.');
             if (m.status !== 'pending') return fail(409, 'not_pending', '이미 처리된 요청입니다.');
 
+            if (decision === 'approved') {
+                const sl = meetingSlots(m.meeting_time);
+                if (sl && /^\d{4}-\d{2}-\d{2}$/.test(String(m.meeting_date || ''))) {
+                    const hits = await meetingConflicts(env, m.meeting_date, sl);
+                    if (hits.length) return json({ ok: false, error: 'conflict', conflicts: hits,
+                        message: `그 시간에 이미 다른 예약이 있어 수락할 수 없습니다: ${hits.join(', ')}` }, 409);
+                }
+            }
             // 대기 상태인 행만 바꾼다 — 두 관리자가 동시에 눌러도 한 번만 처리(0행이면 409)
             const nextStatus = decision === 'approved' ? 'active' : 'rejected';
             const pr = await sbFetch(env, `community_meetings?id=eq.${m.id}&status=eq.pending`, {

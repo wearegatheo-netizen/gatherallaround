@@ -1073,6 +1073,12 @@
                 .filter(b => { const bs = TIMES.indexOf(b.start_time), be = TIMES.indexOf(b.end_time); return r[0] <= be && r[1] >= bs; })
                 .map(b => `${b.start_time}~${TIMES[TIMES.indexOf(b.end_time) + 1] || '23:00'}${b.reason ? ' · ' + b.reason : ''}`);
         }
+        function _cmReqBookings(m) { // 요청 모임과 겹치는 예약·대관(달력 자료 state.reservations — 대관은 가상 행 __perf) — 서버도 수락 때 다시 확인한다
+            const r = _cmMeetingSlots(m); if (!r || !m.meeting_date) return [];
+            return (state.reservations || []).filter(x => x.res_date === m.meeting_date && x.status !== 'rejected' && x.status !== 'cancelled')
+                .filter(x => { const bs = TIMES.indexOf(String(x.start_time).slice(0, 5)), be = TIMES.indexOf(String(x.end_time).slice(0, 5)); return bs >= 0 && be >= 0 && r[0] <= be && r[1] >= bs; })
+                .map(x => `${x.__perf ? (x.status === 'pending' ? '공간 대관(입금 대기)' : '공간 대관') : '게더링 예약' + (x.user_name ? `(${x.user_name})` : '')} ${String(x.start_time).slice(0, 5)}~${TIMES[TIMES.indexOf(String(x.end_time).slice(0, 5)) + 1] || '23:00'}`);
+        }
         async function _cmReqSectionHTML() {
             let rows = [], err = null;
             try {
@@ -1097,6 +1103,7 @@
                 const created = isNaN(cd) ? '' : `${cd.getMonth() + 1}/${cd.getDate()} ${String(cd.getHours()).padStart(2, '0')}:${String(cd.getMinutes()).padStart(2, '0')} 접수`;
                 const wd = m.meeting_date ? ['일', '월', '화', '수', '목', '금', '토'][new Date(m.meeting_date + 'T00:00:00').getDay()] : '';
                 const blk = _cmReqBlocks(m, blocks);
+                const hit = _cmReqBookings(m);
                 return `<div class="perf-admin-card pending" id="cmreq-${m.id}">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                         <span class="status-badge status-pending sm">⏳ 수락 대기</span>
@@ -1106,6 +1113,7 @@
                     <div class="perf-admin-card-info" style="margin-top:8px">
                         📅 ${escapeHtml(m.meeting_date || '날짜 미정')}${wd ? `(${wd})` : ''} ${escapeHtml(m.meeting_time || '')}<br>
                         ${!m.meeting_date ? '♾️ 상시 모집 (시간표에 잡지 않음)' : blk.length ? '🚫 차단과 겹침: ' + blk.map(escapeHtml).join(', ') : '✅ 차단과 겹치지 않음'}<br>
+                        ${hit.length ? `<span class="cmreq-hit" style="color:#e74c3c;font-weight:700">⚠ 예약과 겹침 — 수락 불가: ${hit.map(escapeHtml).join(', ')}</span><br>` : ''}
                         👤 ${escapeHtml(m.organizer_name || '')} · 📞 ${phone ? `<a href="tel:${phone}" style="color:inherit">${escapeHtml(m.organizer_phone)}</a>` : '-'}${m.organizer_email ? ` · ✉️ ${escapeHtml(m.organizer_email)}` : ''}<br>
                         👥 정원 ${m.capacity || '-'}명 · 💰 ${escapeHtml(m.fee || '무료')}
                     </div>

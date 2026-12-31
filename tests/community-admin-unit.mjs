@@ -61,6 +61,26 @@ const blockCall = () => calls.find(c => c.url.endsWith('/time_blocks') && c.meth
   const r3 = await run({ action: 'review_meeting', meeting_id: MID, decision: 'approved', kakao_token: 'bad' });
   chk('카카오 토큰 무효 → 401', r3.status === 401);
 }
+// ── 2b. 수락 전 겹침 확인: 그 날짜의 예약·대관과 겹치면 409 conflict, 상태는 안 바뀜
+{
+  const RES = (rows) => ['reservations?select=start_time,end_time,status,user_name', { method: 'GET', body: rows }];
+  const PB = (rows) => ['performance_bookings?select=start_time,end_time,status,created_at', { method: 'GET', body: rows }];
+  mockFetch([KAPI(4883868250), GET_MEETING(MEETING()), RES([{ start_time: '20:00', end_time: '21:00', status: 'approved', user_name: '김예약' }]), PB([]), PATCH_OK, BLOCK_OK]);
+  const r = await run({ action: 'review_meeting', meeting_id: MID, decision: 'approved', kakao_token: 't' });
+  const j = await r.json();
+  chk('겹침: 게더링 예약과 겹치면 409 conflict + 무엇과 겹치는지, PATCH·차단 없음', r.status === 409 && j.error === 'conflict' && /게더링 예약/.test(j.message) && /20:00~22:00/.test(j.message)
+    && !calls.some(c => c.method === 'PATCH' || (c.method === 'POST' && c.url.includes('time_blocks'))), JSON.stringify(j));
+  mockFetch([KAPI(4883868250), GET_MEETING(MEETING()), RES([]), PB([{ start_time: '19:00', end_time: '21:00', status: 'pending', created_at: new Date().toISOString() }]), PATCH_OK, BLOCK_OK]);
+  const r2 = await run({ action: 'review_meeting', meeting_id: MID, decision: 'approved', kakao_token: 't' });
+  chk('겹침: 입금 대기 중인 대관도 막음', r2.status === 409 && /입금 대기/.test((await r2.json()).message));
+  mockFetch([KAPI(4883868250), GET_MEETING(MEETING()), RES([{ start_time: '19:00', end_time: '20:00', status: 'rejected' }, { start_time: '21:00', end_time: '22:00', status: 'approved' }]),
+    PB([{ start_time: '19:00', end_time: '20:00', status: 'pending', created_at: '2026-01-01T00:00:00Z' }, { start_time: '19:00', end_time: '20:00', status: 'cancelled', created_at: new Date().toISOString() }]), PATCH_OK, BLOCK_OK]);
+  const r3 = await run({ action: 'review_meeting', meeting_id: MID, decision: 'approved', kakao_token: 't' });
+  chk('겹침 아님: 거절된 예약·옆 시간 예약·4시간 지난 대기·취소된 대관은 통과', r3.status === 200 && (await r3.json()).ok);
+  mockFetch([KAPI(4883868250), GET_MEETING(MEETING()), RES([{ start_time: '19:00', end_time: '20:00', status: 'approved' }]), PB([]), PATCH_OK]);
+  const r4 = await run({ action: 'review_meeting', meeting_id: MID, decision: 'rejected', kakao_token: 't' });
+  chk('거절은 겹침과 무관하게 처리', r4.status === 200 && !calls.some(c => c.url.includes('reservations?')));
+}
 // ── 3. 수락: ADMIN 백스톱 → status active + reviewed_at + time_blocks(화요일=2, 19:00~20:00 슬롯) + 메일
 {
   mockFetch([KAPI(4883868250), GET_MEETING(MEETING()), PATCH_OK, BLOCK_OK, RESEND]);
