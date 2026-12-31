@@ -1082,13 +1082,13 @@
                 if (r.error) err = r.error; else rows = (r.data || []).filter(m => m.status === 'pending');
             } catch (e) { err = e; }
             state.cmReqItems = rows;
-            let html = `<div class="admin-section-title">🙋 커뮤니티 모임 시간 요청 (${rows.length}건)</div>`;
+            let html = `<div class="admin-section-title">🙋 커뮤니티 모임 승인 요청 (${rows.length}건)</div>`;
             const note = (t) => `<p style="font-size:0.8rem;color:var(--wds-gray-500);padding:2px 0 14px;line-height:1.6">${t}</p>`;
             if (err) {
                 console.error('community pending fetch:', err);
                 return html + note('요청 목록을 불러오지 못했습니다. status 컬럼이 없다면 supabase/migrations/20261013_community_meeting_status.sql 을 실행하세요.');
             }
-            if (!rows.length) return html + note('대기 중인 요청이 없습니다. 모임장이 게더링이 막아 둔 시간을 고르면 여기에 뜹니다.');
+            if (!rows.length) return html + note('대기 중인 요청이 없습니다. 새 모임은 모두 여기서 수락해야 커뮤니티에 공개됩니다.');
             let blocks = [];
             try { blocks = (await supabaseClient.from('time_blocks').select('*')).data || []; } catch (_) {}
             return html + rows.map(m => {
@@ -1105,7 +1105,7 @@
                     </div>
                     <div class="perf-admin-card-info" style="margin-top:8px">
                         📅 ${escapeHtml(m.meeting_date || '날짜 미정')}${wd ? `(${wd})` : ''} ${escapeHtml(m.meeting_time || '')}<br>
-                        🚫 차단: ${blk.length ? blk.map(escapeHtml).join(', ') : '겹치는 차단 정보를 찾지 못함'}<br>
+                        ${!m.meeting_date ? '♾️ 상시 모집 (시간표에 잡지 않음)' : blk.length ? '🚫 차단과 겹침: ' + blk.map(escapeHtml).join(', ') : '✅ 차단과 겹치지 않음'}<br>
                         👤 ${escapeHtml(m.organizer_name || '')} · 📞 ${phone ? `<a href="tel:${phone}" style="color:inherit">${escapeHtml(m.organizer_phone)}</a>` : '-'}${m.organizer_email ? ` · ✉️ ${escapeHtml(m.organizer_email)}` : ''}<br>
                         👥 정원 ${m.capacity || '-'}명 · 💰 ${escapeHtml(m.fee || '무료')}
                     </div>

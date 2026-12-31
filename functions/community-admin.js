@@ -127,14 +127,14 @@ async function notifyOrganizer(env, m, decision) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return false;
     const ok = decision === 'approved';
     const when = `${String(m.meeting_date || '').replace(/-/g, '.')} ${m.meeting_time || ''}`.trim();
-    const subject = `[게더 올 어라운드] "${m.title}" 모임 시간 요청이 ${ok ? '수락' : '거절'}되었습니다`;
+    const subject = `[게더 올 어라운드] "${m.title}" 모임 등록 요청이 ${ok ? '수락' : '거절'}되었습니다`;
     const link = `${SITE}/meet/${m.id}`; // 경로형 공유 주소 — 메일 앱 인앱 브라우저가 #해시를 버려도 상세로(functions/meet/[id].js)
     const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#222;line-height:1.7">
-        <h2 style="font-size:1.1rem;margin:0 0 12px">${ok ? '모임 시간 요청이 수락되었습니다 🎉' : '모임 시간 요청이 거절되었습니다'}</h2>
+        <h2 style="font-size:1.1rem;margin:0 0 12px">${ok ? '모임 등록 요청이 수락되었습니다 🎉' : '모임 등록 요청이 거절되었습니다'}</h2>
         <p style="margin:0 0 12px">${esc(m.organizer_name || '모임장')}님, 게더 올 어라운드 공간에서 <b>${esc(m.title)}</b> 모임을 ${ok ? '진행하실 수 있습니다.' : '진행하기 어렵게 되었습니다.'}</p>
         <table style="border-collapse:collapse;font-size:0.92rem"><tr><td style="padding:4px 12px 4px 0;color:#888">모임</td><td>${esc(m.title)}</td></tr><tr><td style="padding:4px 12px 4px 0;color:#888">일시</td><td>${esc(when)}</td></tr></table>
-        ${ok ? `<p style="margin:14px 0 0">모임이 커뮤니티 목록에 공개되었고 공간 시간표에도 잡혔습니다.<br><a href="${link}" style="color:#3366ff">${link}</a></p>`
-             : `<p style="margin:14px 0 0">선택하신 시간은 게더링이 사용 중인 시간이라 열어드리기 어렵습니다. 다른 시간으로 다시 만들어 주시거나, 문의가 필요하면 이 메일에 답장해 주세요.</p>`}
+        ${ok ? `<p style="margin:14px 0 0">모임이 커뮤니티 목록에 공개되었습니다.<br><a href="${link}" style="color:#3366ff">${link}</a></p>`
+             : `<p style="margin:14px 0 0">이번 모임은 열어드리기 어렵게 되었습니다. 다른 시간·내용으로 다시 만들어 주시거나, 문의가 필요하면 이 메일에 답장해 주세요.</p>`}
         <p style="margin:18px 0 0;font-size:0.8rem;color:#999">게더 올 어라운드 · ${SITE}</p></div>`;
     try {
         const r = await fetch('https://api.resend.com/emails', {

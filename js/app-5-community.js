@@ -767,6 +767,7 @@
                         <div id="communityCreateFieldEditor"></div>
                         <button class="gaa-btn gaa-btn-xs gaa-btn-secondary" style="margin-top:4px" onclick="addCommunityCreateField()">+ 항목 추가</button>
                     </div>
+                    <p id="ccApprovalNote" style="font-size:0.82rem;color:var(--wds-gray-500);line-height:1.6;margin:10px 0 0;text-align:right">모임은 운영진이 승인한 뒤 커뮤니티에 공개돼요. 결과는 모임장 이메일로 알려드려요.</p>
                     <div class="gforms-submit-row" style="gap:8px;justify-content:flex-end;">
                         <button class="gaa-btn gaa-btn-secondary" onclick="communityToggleCreate()">취소</button>
                         <button class="gforms-submit" id="ccSubmitBtn" onclick="submitCommunityCreate()">모임 만들기</button>
@@ -1184,8 +1185,9 @@
             if (!openEnded) await fetchCommunityReservationsAndBlocks();
             const conflict = openEnded ? null : checkCommunityTimeConflict(date, startTime, endTime);
             if (conflict && conflict.kind !== 'block') return showToast(conflict.message);
-            const needsApproval = !!conflict;
-            if (needsApproval && !confirm(`선택한 시간은 게더링이 막아 둔 시간과 겹칩니다.\n${conflict.range}${conflict.reason ? ' · ' + conflict.reason : ''}\n\n운영진에게 사용 요청을 보내고, 수락되면 모임이 커뮤니티에 공개됩니다.\n요청을 보낼까요?`)) return;
+            // 2026-12-31 모든 모임 승인제 — 새 모임은 항상 pending(운영 총괄이 수락해야 공개·시간표 반영)
+            const needsApproval = true, onBlock = !!conflict;
+            if (onBlock && !confirm(`선택한 시간은 게더링이 막아 둔 시간과 겹칩니다.\n${conflict.range}${conflict.reason ? ' · ' + conflict.reason : ''}\n\n운영진에게 사용 요청을 보내고, 수락되면 모임이 커뮤니티에 공개됩니다.\n요청을 보낼까요?`)) return;
 
             const salt = genSalt();
             const hash = await hashPw(pw, salt);
@@ -1236,14 +1238,14 @@
                 } catch (e) { console.warn('time_block 생성 실패:', e); }
             }
             // 운영 총괄 배너(푸시) 알림 — 실패해도 모임 생성은 완료
-            sendAdminPush(needsApproval ? '🙋 커뮤니티 모임 시간 사용 요청' : '🎪 새 커뮤니티 모임 등록',
-                `${title} · ${openEnded ? '상시 모집' : date.replace(/-/g, '.') + ' ' + timeText} · ${orgName}${needsApproval ? ' — 공간대관 탭에서 수락/거절' : ''}`,
+            sendAdminPush('🙋 커뮤니티 모임 승인 요청',
+                `${title} · ${openEnded ? '상시 모집' : date.replace(/-/g, '.') + ' ' + timeText} · ${orgName}${onBlock ? ' · 차단 시간과 겹침' : ''} — 공간대관 탭에서 수락/거절`,
                 { roles: ['운영 총괄'] }).catch(() => {});
 
             state.communityCreateOpen = false;
             await fetchCommunityMeetings();
             renderCommunityList();
-            if (needsApproval) showToast('사용 요청을 보냈습니다. 운영진이 수락하면 목록에 공개되고, 결과는 모임장 이메일로 안내됩니다.', 8000);
+            if (needsApproval) showToast('모임 등록을 요청했습니다. 운영진이 승인하면 목록에 공개되고, 결과는 모임장 이메일로 안내됩니다.', 8000);
         }
 
         async function renderCommunityDetail(id) {
